@@ -19,6 +19,9 @@ Updated: 2026-12-04
   fits the display without scrolling or rasterization.
 - HMI language can be switched between Finnish and English with the button in
   the top-right corner; the selection is stored in browser localStorage.
+- HMI now exposes a visible `OTA` link to the browser firmware update page.
+- LS01 now uses the live `limit` state from the firmware API: active limit
+  switch is shown red, inactive limit switch green.
 - Repository defaults use placeholders; local `sdkconfig` remains ignored.
 
 ## Tested
@@ -29,14 +32,14 @@ Updated: 2026-12-04
 - A merged full-flash image was also generated as
   `build/boiler_iot_idf-merged.bin` for a browser/serial flasher that expects
   one image at offset `0x0`.
-- Smallest application partition: 960 KiB; build used `0xd3150` bytes,
-  leaving `0x1ceb0` bytes free.
+- Smallest application partition: 960 KiB; latest build used `0xce410` bytes,
+  leaving `0x21bf0` bytes free.
 
 ## Not tested
 
-- No flash or OTA performed.
+- OTA update was performed successfully through the Win11 local web endpoint.
 - No physical relay, stepper, sensor, MQTT or long-running runtime test.
 - HMI was checked with the local Node preview and the complete ESP-IDF build.
-- The new binary was copied to the Win11 project build directory for manual
-  flashing; no device flash was performed by Codex.
-- Current device remains on the existing v0.14 firmware.
+- The latest binary includes the LS01 indicator fix and OTA link; SHA-256:
+  `29e0df50653beaac92d568a8c280a48aa74a536232f685c778bf0a9b69b32f8c`.
+- Current device is running the updated v0.14 firmware.
