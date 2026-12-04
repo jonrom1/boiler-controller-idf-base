@@ -1,0 +1,55 @@
+menu "Boiler IoT settings"
+
+config BOILER_WIFI_SSID
+    string "IoT Wi-Fi SSID"
+    default "YOUR_IOT_SSID"
+
+config BOILER_WIFI_PASSWORD
+    string "IoT Wi-Fi password"
+    default ""
+
+config BOILER_STATIC_IP
+    bool "Use a static IPv4 address"
+    default n
+
+config BOILER_STATIC_IP_ADDRESS
+    string "Static IPv4 address"
+    depends on BOILER_STATIC_IP
+    default "0.0.0.0"
+
+config BOILER_STATIC_IP_NETMASK
+    string "Static IPv4 netmask"
+    depends on BOILER_STATIC_IP
+    default "255.255.255.0"
+
+config BOILER_STATIC_IP_GATEWAY
+    string "Static IPv4 gateway"
+    depends on BOILER_STATIC_IP
+    default "0.0.0.0"
+
+config BOILER_STATIC_IP_DNS
+    string "Static IPv4 DNS server"
+    depends on BOILER_STATIC_IP
+    default "0.0.0.0"
+
+config BOILER_MQTT_URI
+    string "MQTT broker URI"
+    default "mqtt://YOUR_MQTT_BROKER:1883"
+
+config BOILER_MQTT_USERNAME
+    string "MQTT username"
+    default ""
+
+config BOILER_MQTT_PASSWORD
+    string "MQTT password"
+    default ""
+
+config BOILER_MQTT_BASE_TOPIC
+    string "MQTT base topic"
+    default "boiler/heatcontroller"
+
+config BOILER_ELECTRIC_COMMAND_TOPIC
+    string "Electric heater MQTT command topic"
+    default "kattila/shelly/command/switch:0"
+
+endmenu
