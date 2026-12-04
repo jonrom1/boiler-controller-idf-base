@@ -1,4 +1,7 @@
 # Boiler Controller — ESP-IDF
+<img width="1125" height="915" alt="127 0 0 1_8090_ (1)" src="https://github.com/user-attachments/assets/4768976e-cf03-4c94-9301-a0c777607844" />
+
+
 
 Native ESP-IDF firmware for an ESP32-based boiler controller. This repository
 is the current `v0.14-normal-control` baseline, including the stable control
