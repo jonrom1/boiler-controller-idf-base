@@ -104,5 +104,5 @@
   };
 
   for (let i = 0; i < 30; i++) step(1);
-  setInterval(() => { if (!paused) step(speed / 10); }, 1000);
+  setInterval(() => { if (!paused || calibration > 0) step(speed / 10); }, 1000);
 })();

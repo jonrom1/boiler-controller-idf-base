@@ -16,7 +16,7 @@ const state={...initial};
 let paused=false,speed=60,sensorFault=false,networkFault=false,calibrationRemaining=0,calibrationStartPosition=0,calibrationStartValve=0,history=[];
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 function tick(seconds){
-  if(paused)return;
+  if(paused&&state.mode!=='calibration')return;
   if(state.mode==='calibration'){
     calibrationRemaining=Math.max(0,calibrationRemaining-seconds);
     const progress=calibrationRemaining/144;
