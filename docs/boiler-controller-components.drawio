@@ -1,0 +1,51 @@
+<mxfile host="app.diagrams.net" modified="2026-12-05T00:00:00.000Z" agent="Codex" version="24.7.17">
+  <diagram id="boiler-components" name="Boiler controller components">
+    <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1000" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="esp" value="ESP32 boiler controller&#xa;&#xa;GPIO4  1-Wire&#xa;GPIO16 oil relay&#xa;GPIO25 A4988 ENABLE&#xa;GPIO26 A4988 DIR&#xa;GPIO27 A4988 STEP&#xa;GPIO33 LS01 input" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="560" y="300" width="300" height="220" as="geometry"/>
+        </mxCell>
+        <mxCell id="a4988" value="A4988 stepper driver&#xa;&#xa;STEP&#xa;DIR&#xa;ENABLE&#xa;VMOT / VDD&#xa;1A 1B 2A 2B&#xa;RESET / SLEEP / MS1-MS3" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=14;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="1010" y="300" width="260" height="220" as="geometry"/>
+        </mxCell>
+        <mxCell id="motor" value="Stepper motor&#xa;&#xa;Coil A: 1A / 1B&#xa;Coil B: 2A / 2B" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=14;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="1350" y="330" width="180" height="130" as="geometry"/>
+        </mxCell>
+        <mxCell id="valve" value="Motorised mixing valve" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=14;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="1350" y="540" width="180" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="limit" value="LS01 closed limit switch&#xa;active LOW&#xa;GPIO33 internal pull-up" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=14;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="980" y="620" width="260" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="sensors" value="3 × DS18B20&#xa;&#xa;Boiler&#xa;Outgoing&#xa;Returning&#xa;1-Wire GPIO4" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=14;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="110" y="210" width="230" height="150" as="geometry"/>
+        </mxCell>
+        <mxCell id="relay" value="Oil relay / safety chain&#xa;&#xa;GPIO16&#xa;HIGH = ON&#xa;LOW = OFF" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=14;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="110" y="470" width="230" height="130" as="geometry"/>
+        </mxCell>
+        <mxCell id="electric" value="Electric heater controller&#xa;&#xa;MQTT command topic&#xa;External device" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=14;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="110" y="700" width="230" height="110" as="geometry"/>
+        </mxCell>
+        <mxCell id="mqtt" value="Wi-Fi / MQTT / HTTP / OTA" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="560" y="80" width="300" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="vmot" value="Motor supply VMOT&#xa;voltage/current TBD" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;dashed=1;fontSize=14;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="1010" y="80" width="260" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="e1" value="GPIO26 DIR" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;strokeColor=#6c8ebf;fontSize=12;" edge="1" parent="1" source="esp" target="a4988"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e2" value="GPIO27 STEP" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;strokeColor=#6c8ebf;fontSize=12;" edge="1" parent="1" source="esp" target="a4988"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e3" value="GPIO25 ENABLE active LOW" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;strokeColor=#6c8ebf;fontSize=12;" edge="1" parent="1" source="esp" target="a4988"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e4" value="1A / 1B / 2A / 2B" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;strokeColor=#b85450;fontSize=12;" edge="1" parent="1" source="a4988" target="motor"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e5" value="mechanical coupling" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;dashed=1;strokeColor=#b85450;fontSize=12;" edge="1" parent="1" source="motor" target="valve"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e6" value="GPIO33 LOW = active" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;strokeColor=#9673a6;fontSize=12;" edge="1" parent="1" source="limit" target="esp"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e7" value="1-Wire GPIO4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;strokeColor=#82b366;fontSize=12;" edge="1" parent="1" source="sensors" target="esp"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e8" value="GPIO16" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;strokeColor=#666666;fontSize=12;" edge="1" parent="1" source="esp" target="relay"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e9" value="MQTT" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;strokeColor=#666666;fontSize=12;" edge="1" parent="1" source="esp" target="electric"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e10" value="network" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;strokeColor=#6c8ebf;fontSize=12;" edge="1" parent="1" source="mqtt" target="esp"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e11" value="VMOT / GND / VDD&#xa;verify physically" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;dashed=1;strokeColor=#d6b656;fontSize=12;" edge="1" parent="1" source="vmot" target="a4988"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

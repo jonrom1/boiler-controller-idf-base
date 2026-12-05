@@ -99,6 +99,9 @@ static void publish_state(void) {
     cJSON_AddItemToObject(j,"delta",number_or_null(s.outgoing-s.returning));
     cJSON_AddNumberToObject(j,"setpoint",s.setpoint);
     cJSON_AddNumberToObject(j,"setpoint_target",s.setpoint_target);
+    cJSON_AddItemToObject(j,"outdoor",number_or_null(s.outdoor));
+    cJSON_AddItemToObject(j,"forecast",number_or_null(s.forecast));
+    cJSON_AddBoolToObject(j,"forecast_valid",s.forecast_valid && isfinite(s.forecast));
     cJSON_AddNumberToObject(j,"manual_offset",s.manual_offset);
     cJSON_AddNumberToObject(j,"auto_offset",s.auto_offset);
     cJSON_AddNumberToObject(j,"offset",s.offset);

@@ -30,6 +30,27 @@ Updated: 2026-12-05
 - Firmware HMI now includes direct-device oil/electric overrides, boost,
   0.1 °C manual offset controls and motor calibration. These commands use the
   controller's own `/api/control` endpoint.
+- Firmware `/api/state` and MQTT state now expose the numeric `forecast` value
+  and `forecast_valid` flag. The existing forecast-based control calculation
+  was already present and remains unchanged.
+- Firmware HMI now shows outdoor temperature, numeric forecast and the active
+  temperature source in a dedicated weather card.
+
+## Local preview HMI
+
+- The local preview is served by `tools/hmi_preview_server.js` at port 8091.
+  The same HMI asset is embedded into the device firmware through
+  `main/local_hmi.inc`, generated from the local HMI source and sent once by
+  the firmware root handler. The old duplicate HMI injector was removed.
+- The local HMI has the expanded control card, electricity/oil price fields,
+  manual offset controls, transfer-period display and Finnish/English labels.
+- The outdoor-temperature card includes an `ⓘ` toggle for the base-curve
+  explanation; the explanation is hidden by default to save space.
+- The local layout was adjusted downward to make room for the explanation.
+  The original supply and return pipe positions at the three-way valve were
+  restored after testing a lower pipe translation; the valve connections are
+  therefore unchanged.
+- The local preview and device HMI can now consume the numeric forecast fields.
 
 ## Tested
 
@@ -50,5 +71,14 @@ Updated: 2026-12-05
 - The latest binary includes the LS01 fix, direct HMI controls and history
   view; SHA-256:
   `f76e5b0902a4354af2ef45c346b65fd5bad8ed8f29dab15d2c2fbc77690b34b988`.
-- New history/control-enabled binary is built but not flashed or physically
-  tested.
+- New history/control/forecast-HMI binary is built but not flashed or
+  physically tested. Application SHA-256:
+  `9595ee7f5b28ab141d5b25c63577c86f3bca64a0ba52e98d24276d701faac72a`.
+
+## Planned
+
+- Make the heating-curve parameters configurable in firmware. The current
+  implementation uses a hard-coded curve `25.0 - 0.4 * outdoor`, clamped to
+  25–40 °C. A future change should add validated base temperature and slope
+  settings, NVS persistence, API commands and local HMI controls. This is not
+  implemented yet.
