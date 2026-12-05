@@ -52,4 +52,8 @@ config BOILER_ELECTRIC_COMMAND_TOPIC
     string "Electric heater MQTT command topic"
     default "kattila/shelly/command/switch:0"
 
+config BOILER_HISTORY_URL
+    string "24-hour history API URL"
+    default "http://YOUR_IOT_HOST:8080/api/history?hours=24"
+
 endmenu

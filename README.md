@@ -1,7 +1,4 @@
 # Boiler Controller — ESP-IDF
-<img width="1125" height="915" alt="127 0 0 1_8090_ (1)" src="https://github.com/user-attachments/assets/4768976e-cf03-4c94-9301-a0c777607844" />
-
-
 
 Native ESP-IDF firmware for an ESP32-based boiler controller. This repository
 is the current `v0.14-normal-control` baseline, including the stable control
@@ -19,6 +16,9 @@ it to a live heating system.
 - OTA update support with rollback-capable partitions
 - Embedded responsive process diagram based on the original inline SVG
 - Finnish/English HMI language selection
+- Separate 24-hour history view for boiler, outgoing, returning and setpoint
+- Direct local HMI controls for oil/electric overrides, boost, 0.1 °C offset
+  adjustment and valve calibration
 - No experimental optimization offset, optimization modes, optimization MQTT
   topic, optimization persistence or NTP optimization timestamp
 
@@ -49,7 +49,11 @@ The project uses native ESP-IDF. It does not use Arduino or ESP-NOW.
 ## Web interface
 
 - `/` — process HMI with live temperatures, valve position and relay states
+- `/history` — separate 24-hour temperature history view
 - `/api/state` — JSON state snapshot
+- `/api/history` — proxied configured 24-hour history data
+- `/api/control` — direct device control endpoint; requires the confirmation
+  header `X-Boiler-Control-Confirm: apply`
 - `/health` — health probe
 - `/ota` — browser-based firmware upload
 
@@ -102,6 +106,10 @@ firmware artifacts are intentionally excluded from Git. Never commit Wi-Fi
 passwords, MQTT credentials, private IP addresses, device identifiers or
 production firmware images.
 
+Set **24-hour history API URL** in the same menu when the controller should
+show history through its own web interface. Keep the actual local URL in the
+ignored `sdkconfig` file.
+
 ## Build
 
 Use a compatible ESP-IDF environment:
@@ -116,6 +124,10 @@ The application binary is generated at:
 ```text
 build/boiler_iot_idf.bin
 ```
+
+The optional Node.js preview uses `BOILER_IOT_HOST` and `BOILER_IOT_PORT` for
+the IoT backend. Keep those values in the local shell environment rather than
+committing private network addresses.
 
 For a complete serial/browser flash image, generate or use the merged image
 with the bootloader, partition table and application at their configured

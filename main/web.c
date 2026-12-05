@@ -4,10 +4,13 @@
 #include "ota.h"
 #include "cJSON.h"
 #include "esp_http_server.h"
+#include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "nvs.h"
+#include "stepper.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <math.h>
@@ -24,6 +27,12 @@ static esp_err_t ota_error(httpd_req_t *req,const char *status,const char *messa
 #define CONTROL_CONFIRM_HEADER "X-Boiler-Control-Confirm"
 #define CONTROL_CONFIRM_VALUE "apply"
 
+static const char HISTORY_HTML[] =
+"<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>Boiler history</title>"
+"<style>body{margin:0;background:#111820;color:#dce3e9;font:14px Arial,sans-serif}main{max-width:1100px;margin:20px auto;padding:0 18px}a{color:#8fc7ff}.card{background:#202830;border:1px solid #596773;border-radius:8px;padding:14px}svg{width:100%;height:auto;display:block;background:#151d24;border-radius:6px}.legend{display:flex;gap:18px;margin:12px 0 4px;flex-wrap:wrap}.legend span:before{content:'';display:inline-block;width:18px;border-top:3px solid var(--c);margin:0 6px 3px 0}.muted{color:#a8b4bf}</style>"
+"<main><p><a href=/>&larr; Back to dashboard</a></p><h1>Boiler history · 24 h</h1><p class=muted>Outgoing, returning, setpoint and boiler temperature.</p><div class=card><div class=legend><span style='--c:#ff6b6b'>Outgoing</span><span style='--c:#63b3ed'>Returning</span><span style='--c:#f6c85f'>Setpoint</span><span style='--c:#9b8cff'>Boiler</span></div><svg id=chart viewBox='0 0 1000 500'></svg><p id=status class=muted>Loading...</p></div></main>"
+"<script>(async function(){const chart=document.getElementById('chart'),status=document.getElementById('status');try{const r=await fetch('/api/history?hours=24',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json(),p=data.points||[];if(!p.length)throw Error('No history available');const keys=[['outgoing','#ff6b6b'],['returning','#63b3ed'],['setpoint','#f6c85f'],['boiler','#9b8cff']],W=1000,H=500,L=58,R=20,T=18,B=42,v=keys.flatMap(k=>p.map(x=>Number(x[k[0]])).filter(Number.isFinite)),lo=Math.floor(Math.min(...v)-1),hi=Math.ceil(Math.max(...v)+1),x=i=>L+i/Math.max(1,p.length-1)*(W-L-R),y=n=>T+(hi-n)/(hi-lo)*(H-T-B);let out='';for(let i=0;i<=5;i++){const n=lo+(hi-lo)*i/5,yy=y(n);out+='<line x1='+L+' x2='+(W-R)+' y1='+yy+' y2='+yy+' stroke=#34424d/><text x='+(L-8)+' y='+(yy+4)+' text-anchor=end fill=#a8b4bf font-size=12>'+n.toFixed(0)+'°</text>'}keys.forEach(k=>{const d=p.map((q,i)=>Number.isFinite(Number(q[k[0]]))?((i?'L':'M')+' '+x(i).toFixed(1)+' '+y(Number(q[k[0]])).toFixed(1)):'').filter(Boolean).join(' ');out+='<path d=\"'+d+'\" fill=none stroke='+k[1]+' stroke-width=2.5/>'});chart.innerHTML=out;status.textContent=p.length+' samples · updated '+new Date(p[p.length-1].timestamp).toLocaleString()}catch(e){status.textContent='History unavailable · '+e.message}})();</script>";
+
 static cJSON *number_or_null(float value) { return isfinite(value)?cJSON_CreateNumber(value):cJSON_CreateNull(); }
 static const char *control_mode_name(control_mode_t mode) { return mode==CONTROL_FALLBACK?"fallback":mode==CONTROL_CALIBRATION?"calibration":"normal"; }
 static const char *override_name(heat_override_t mode) { return mode==HEAT_OVERRIDE_ON?"on":mode==HEAT_OVERRIDE_OFF?"off":"auto"; }
@@ -31,6 +40,29 @@ static const char *override_name(heat_override_t mode) { return mode==HEAT_OVERR
 static esp_err_t health_get(httpd_req_t *req) {
     httpd_resp_set_type(req,"text/plain");
     return httpd_resp_sendstr(req,"ok\n");
+}
+
+static esp_err_t history_page_get(httpd_req_t *req) {
+    httpd_resp_set_type(req,"text/html; charset=utf-8");
+    httpd_resp_set_hdr(req,"Cache-Control","no-store");
+    return httpd_resp_send(req,HISTORY_HTML,HTTPD_RESP_USE_STRLEN);
+}
+
+static esp_err_t history_api_get(httpd_req_t *req) {
+    esp_http_client_config_t cfg={.url=CONFIG_BOILER_HISTORY_URL,.timeout_ms=15000,.keep_alive_enable=false};
+    esp_http_client_handle_t client=esp_http_client_init(&cfg);
+    if(!client)return ota_error(req,"502 Bad Gateway","History client initialization failed\n");
+    esp_err_t err=esp_http_client_open(client,0);
+    if(err!=ESP_OK){esp_http_client_cleanup(client);return ota_error(req,"502 Bad Gateway","History backend unavailable\n");}
+    esp_http_client_fetch_headers(client);
+    int status=esp_http_client_get_status_code(client);
+    if(status!=200){esp_http_client_close(client);esp_http_client_cleanup(client);return ota_error(req,"502 Bad Gateway","History backend returned an error\n");}
+    httpd_resp_set_type(req,"application/json");
+    httpd_resp_set_hdr(req,"Cache-Control","no-store");
+    char buffer[2048]; int read;
+    do { read=esp_http_client_read(client,buffer,sizeof(buffer)); if(read>0 && httpd_resp_send_chunk(req,buffer,read)!=ESP_OK){esp_http_client_close(client);esp_http_client_cleanup(client);return ESP_FAIL;} } while(read>0);
+    esp_http_client_close(client); esp_http_client_cleanup(client);
+    return httpd_resp_send_chunk(req,NULL,0);
 }
 
 static esp_err_t state_get(httpd_req_t *req) {
@@ -89,16 +121,21 @@ static esp_err_t state_get(httpd_req_t *req) {
 static const char INDEX_HTML[] =
 "<!doctype html><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
 "<title>Kattilan prosessikuva</title>"
-"<style>html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#151b21}svg{display:block;width:100%;height:100%}.top-link{position:fixed;z-index:5;top:12px;padding:8px 14px;border:1px solid #596773;border-radius:6px;background:#202830;color:#dce3e9;font:600 14px Arial,sans-serif;text-decoration:none}.top-link:hover{background:#2b3842}#ota{right:86px}#lang{right:12px;cursor:pointer}</style>"
+"<style>html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#151b21}svg{display:block;width:100%;height:100%}.top-link{position:fixed;z-index:5;top:12px;padding:8px 14px;border:1px solid #596773;border-radius:6px;background:#202830;color:#dce3e9;font:600 14px Arial,sans-serif;text-decoration:none}.top-link:hover{background:#2b3842}#history{right:160px}#ota{right:86px}#lang{right:12px;cursor:pointer}</style>"
 "<button id=\"lang\" type=\"button\" aria-label=\"Change language\">EN</button>"
+"<a id=\"history\" class=\"top-link\" href=\"/history\">History</a>"
 "<a id=\"ota\" class=\"top-link\" href=\"/ota\">OTA</a>"
 "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100%\" height=\"100%\" viewBox=\"0 0 1000 680\" preserveAspectRatio=\"xMidYMid meet\" role=\"img\" aria-label=\"Kattilan prosessikuva\"><style>text{font-family:Arial,sans-serif;fill:#dce3e9}.label{font-size:15px;fill:#a8b4bf}.value{font-size:27px;font-weight:600}.panel{fill:#202830;stroke:#596773;stroke-width:1.5}.pipe{fill:none;stroke-width:6;stroke-linejoin:round;stroke-linecap:round}.symbol{fill:#202830;stroke:#b7c3cc;stroke-width:2}</style><rect width=\"1000\" height=\"680\" rx=\"12\" fill=\"#151b21\"/><text id=\"diagram-title\" x=\"36\" y=\"42\" font-size=\"24\" font-weight=\"600\">Kattilanohjaus / Prosessi</text><path d=\"M36 62 H964\" stroke=\"#39454f\"/><g id=\"supply-pipe\"><path class=\"pipe\" stroke=\"#ce665d\" d=\"M200 292 H112 Q98 292 98 278 V155 Q98 141 112 141 H650 Q664 141 664 155 V390 Q664 404 678 404 H900 Q914 404 914 418 V427 Q914 441 900 441 H706 Q692 441 692 455 V464 Q692 478 706 478 H900 Q914 478 914 492 V501 Q914 515 900 515 H706 Q692 515 692 529 V538 Q692 552 706 552 H900 Q914 552 914 566 V575 Q914 589 900 589 H664\"/><path d=\"M590 134 l12 7 -12 7\" fill=\"none\" stroke=\"#f1b3ad\" stroke-width=\"2\"/></g><g id=\"return-pipe\"><path class=\"pipe\" stroke=\"#599ac5\" d=\"M664 589 H620 Q606 589 606 575 V306 Q606 292 592 292 H300\"/><path d=\"M558 285 l-12 7 12 7\" fill=\"none\" stroke=\"#a8d1eb\" stroke-width=\"2\"/></g><path id=\"boiler-pipe\" class=\"pipe\" stroke=\"#ce665d\" d=\"M250 342 V374\"/><g id=\"boiler\"><rect class=\"panel\" x=\"130\" y=\"374\" width=\"240\" height=\"245\" rx=\"22\"/><text id=\"boiler-name\" x=\"250\" y=\"408\" text-anchor=\"middle\" class=\"label\">JÄSPI ECOLUX 17</text><text id=\"boiler-type\" x=\"250\" y=\"434\" text-anchor=\"middle\" class=\"label\">Kattila · 180 l</text><text id=\"boiler-temperature\" x=\"250\" y=\"479\" text-anchor=\"middle\" class=\"value\">— °C</text><path d=\"M150 500 H350\" stroke=\"#43515c\"/><g id=\"electric-heater\"><path d=\"M153 530 h8 l6 -8 12 16 12 -16 6 8 h8\" stroke=\"#a8b4bf\" stroke-width=\"2\" fill=\"none\"/><text id=\"electric-label\" x=\"218\" y=\"535\" font-size=\"15\">Sähkövastus</text><text id=\"electric-heater-state\" x=\"345\" y=\"535\" text-anchor=\"end\" font-size=\"15\">—</text></g><g id=\"oil-burner\"><circle cx=\"178\" cy=\"571\" r=\"9\" fill=\"#78838c\"/><text id=\"oil-label\" x=\"218\" y=\"576\" font-size=\"15\">Öljypoltin</text><text id=\"oil-burner-state\" x=\"345\" y=\"576\" text-anchor=\"end\" font-size=\"15\">—</text></g></g><g id=\"mixing-valve\"><path class=\"symbol\" d=\"M200 267 L250 292 L200 317 Z M300 267 L250 292 L300 317 Z M225 342 L250 292 L275 342 Z\"/><path d=\"M250 251 V279\" stroke=\"#b7c3cc\" stroke-width=\"3\"/><circle class=\"symbol\" cx=\"250\" cy=\"224\" r=\"27\"/><text x=\"250\" y=\"231\" text-anchor=\"middle\" font-size=\"20\">M</text></g><g id=\"limit-switch\"><rect class=\"panel\" x=\"145\" y=\"207\" width=\"61\" height=\"34\" rx=\"4\"/><circle id=\"limit-switch-indicator\" cx=\"157\" cy=\"224\" r=\"4\" fill=\"#78838c\"/><text x=\"181\" y=\"229\" font-size=\"13\" text-anchor=\"middle\">LS01</text><path d=\"M206 224 H223\" stroke=\"#78838c\" stroke-dasharray=\"3 3\"/></g><g id=\"valve-readout\"><rect class=\"panel\" x=\"177\" y=\"84\" width=\"146\" height=\"99\" rx=\"7\"/><text id=\"valve-label\" x=\"250\" y=\"111\" text-anchor=\"middle\" class=\"label\">Venttiilin asento</text><text id=\"valve-position\" x=\"250\" y=\"145\" text-anchor=\"middle\" class=\"value\">— %</text><rect x=\"195\" y=\"160\" width=\"110\" height=\"5\" rx=\"2\" fill=\"#39454f\"/><rect id=\"valve-position-bar\" x=\"195\" y=\"160\" width=\"0\" height=\"5\" rx=\"2\" fill=\"#a8b4bf\"/></g><g id=\"supply-readout\"><rect class=\"panel\" x=\"392\" y=\"94\" width=\"174\" height=\"88\" rx=\"7\"/><text id=\"supply-label\" x=\"410\" y=\"119\" class=\"label\">MENOVESI →</text><text id=\"supply-temperature\" x=\"410\" y=\"155\" class=\"value\">— °C</text></g><g id=\"delta-readout\"><rect class=\"panel\" x=\"392\" y=\"191\" width=\"174\" height=\"67\" rx=\"7\"/><text id=\"delta-label\" x=\"410\" y=\"215\" class=\"label\">ΔT</text><text id=\"delta-temperature\" x=\"548\" y=\"240\" text-anchor=\"end\" font-size=\"23\">— °C</text></g><g id=\"return-readout\"><rect class=\"panel\" x=\"392\" y=\"269\" width=\"174\" height=\"88\" rx=\"7\"/><text id=\"return-label\" x=\"410\" y=\"294\" class=\"label\">← PALUUVESI</text><text id=\"return-temperature\" x=\"410\" y=\"330\" class=\"value\">— °C</text></g><g id=\"floor-heating\"><rect class=\"panel\" x=\"698\" y=\"298\" width=\"236\" height=\"76\" rx=\"7\"/><text id=\"floor-label\" x=\"816\" y=\"330\" text-anchor=\"middle\" font-size=\"21\">Lattialämmitys</text><text x=\"816\" y=\"353\" text-anchor=\"middle\" class=\"label\">190 m²</text></g><text id=\"footer-label\" x=\"36\" y=\"652\" font-size=\"12\" fill=\"#8795a0\">Toiminnallinen prosessikuva · mittausarvot API-rajapinnasta</text></svg>"
+"<style>#firmware-controls{position:fixed;right:18px;bottom:18px;width:365px;padding:12px;background:#202830;border:1px solid #596773;border-radius:8px;color:#dce3e9;font:13px Arial,sans-serif;z-index:4;box-sizing:border-box}#firmware-controls h3{margin:0 0 8px;font-size:16px}#firmware-controls .row{display:flex;align-items:center;gap:5px;margin:5px 0}#firmware-controls .row label{width:125px;color:#a8b4bf}#firmware-controls button{background:#202830;color:#dce3e9;border:1px solid #596773;border-radius:4px;padding:4px 8px;cursor:pointer}#firmware-controls button:hover{background:#2b3842}#firmware-controls button.active{background:#24538d;border-color:#70a7ff}#firmware-controls .value{margin-left:auto;font-size:12px}#firmware-control-status{color:#a8b4bf;margin-top:7px;min-height:16px}</style>"
+"<section id=\"firmware-controls\"><h3>Control / Ohjaus</h3><div class=\"row\"><label>Oil / Öljy</label><button data-oil=\"auto\">AUTO</button><button data-oil=\"on\">ON</button><button data-oil=\"off\">OFF</button></div><div class=\"row\"><label>Electric / Sähkö</label><button data-electric=\"auto\">AUTO</button><button data-electric=\"on\">ON</button><button data-electric=\"off\">OFF</button></div><div class=\"row\"><label>Käyttövesi / Boost</label><button data-boost=\"true\">ON</button><button data-boost=\"false\">OFF</button><span id=\"fw-boost-time\" class=\"value\">—</span></div><div class=\"row\"><label>Manual offset</label><button data-offset=\"-0.1\">−</button><span id=\"fw-manual-offset\" class=\"value\">—</span><button data-offset=\"0.1\">+</button></div><div class=\"row\"><label>Setpoint / Pyynti</label><span id=\"fw-setpoint\" class=\"value\">—</span></div><div class=\"row\"><label>Total offset</label><span id=\"fw-total-offset\" class=\"value\">—</span></div><div class=\"row\"><label>Outdoor / Ulko</label><span id=\"fw-outdoor\" class=\"value\">—</span></div><div class=\"row\"><label>Total electricity</label><span id=\"fw-electricity-price\" class=\"value\">—</span></div><div class=\"row\"><label>Oil price</label><span id=\"fw-oil-price\" class=\"value\">—</span></div><div class=\"row\"><label>Using / Käytössä</label><span id=\"fw-heating-mode\" class=\"value\">—</span></div><div class=\"row\"><label>Motor / Moottori</label><button data-calibrate=\"1\">CAL</button><span id=\"fw-motor-mode\" class=\"value\">—</span></div><div id=\"firmware-control-status\"></div></section>"
 "<script>"
 "const $=id=>document.getElementById(id);const f=(x,u=\" °C\")=>x==null?\"—\":Number(x).toFixed(2)+u;"
 "const labels={fi:{title:\"Kattilanohjaus / Prosessi\",boilerType:\"Kattila · 180 l\",electric:\"Sähkövastus\",oil:\"Öljypoltin\",valve:\"Venttiilin asento\",supply:\"MENOVESI →\",delta:\"ΔT\",return:\"← PALUUVESI\",floor:\"Lattialämmitys\",footer:\"Toiminnallinen prosessikuva · mittausarvot API-rajapinnasta\"},en:{title:\"Boiler Control / Process\",boilerType:\"Boiler · 180 l\",electric:\"Electric heater\",oil:\"Oil burner\",valve:\"Valve position\",supply:\"SUPPLY WATER →\",delta:\"ΔT\",return:\"← RETURN WATER\",floor:\"Underfloor heating\",footer:\"Functional process diagram · values from API\"}};"
 "let lang=localStorage.getItem(\"boiler-lang\")||\"fi\";"
 "function setLang(){const t=labels[lang];$(\"diagram-title\").textContent=t.title;$(\"boiler-type\").textContent=t.boilerType;$(\"electric-label\").textContent=t.electric;$(\"oil-label\").textContent=t.oil;$(\"valve-label\").textContent=t.valve;$(\"supply-label\").textContent=t.supply;$(\"delta-label\").textContent=t.delta;$(\"return-label\").textContent=t.return;$(\"floor-label\").textContent=t.floor;$(\"footer-label\").textContent=t.footer;$(\"lang\").textContent=lang===\"fi\"?\"EN\":\"FI\";document.documentElement.lang=lang}$(\"lang\").onclick=()=>{lang=lang===\"fi\"?\"en\":\"fi\";localStorage.setItem(\"boiler-lang\",lang);setLang()};"
-"async function update(){try{const d=await(await fetch(\"/api/state\",{cache:\"no-store\"})).json();$(\"boiler-temperature\").textContent=f(d.boiler);$(\"supply-temperature\").textContent=f(d.outgoing);$(\"return-temperature\").textContent=f(d.returning);$(\"delta-temperature\").textContent=f(d.delta);$(\"valve-position\").textContent=d.valve_percent==null?\"— %\":Number(d.valve_percent).toFixed(0)+\" %\";$(\"valve-position-bar\").setAttribute(\"width\",Math.max(0,Math.min(110,Number(d.valve_percent)||0)*1.1));$(\"electric-heater-state\").textContent=d.electric_enable?\"ON\":\"OFF\";$(\"oil-burner-state\").textContent=d.oil_boiler_enable?\"ON\":\"OFF\";$(\"limit-switch-indicator\").setAttribute(\"fill\",d.limit?\"#ff7070\":\"#72ff3d\")}catch(e){console.warn(\"state update failed\",e)}}setLang();update();setInterval(update,3000);"
+"async function update(){try{const d=await(await fetch(\"/api/state\",{cache:\"no-store\"})).json();$(\"boiler-temperature\").textContent=f(d.boiler);$(\"supply-temperature\").textContent=f(d.outgoing);$(\"return-temperature\").textContent=f(d.returning);$(\"delta-temperature\").textContent=f(d.delta);$(\"valve-position\").textContent=d.valve_percent==null?\"— %\":Number(d.valve_percent).toFixed(0)+\" %\";$(\"valve-position-bar\").setAttribute(\"width\",Math.max(0,Math.min(110,Number(d.valve_percent)||0)*1.1));$(\"electric-heater-state\").textContent=d.electric_enable?\"ON\":\"OFF\";$(\"oil-burner-state\").textContent=d.oil_boiler_enable?\"ON\":\"OFF\";$(\"limit-switch-indicator\").setAttribute(\"fill\",d.limit?\"#ff7070\":\"#72ff3d\")}catch(e){console.warn(\"state update failed\",e)}}setLang();"
+"const cs=$(\"firmware-control-status\");let manualOffset=0;async function sendControl(body){try{const r=await fetch(\"/api/control\",{method:\"POST\",headers:{\"Content-Type\":\"application/json\",\"X-Boiler-Control-Confirm\":\"apply\"},body:JSON.stringify(body)});const t=await r.text();if(!r.ok)throw Error(t||\"HTTP \"+r.status);cs.textContent=\"Command sent\";update()}catch(e){cs.textContent=\"Command failed: \"+e.message}}document.querySelectorAll(\"[data-oil]\").forEach(b=>b.onclick=()=>sendControl({oil:b.dataset.oil}));document.querySelectorAll(\"[data-electric]\").forEach(b=>b.onclick=()=>sendControl({electric:b.dataset.electric}));document.querySelectorAll(\"[data-boost]\").forEach(b=>b.onclick=()=>sendControl({boost:b.dataset.boost===\"true\"}));document.querySelectorAll(\"[data-calibrate]\").forEach(b=>b.onclick=()=>sendControl({command:\"calibrate\"}));document.querySelectorAll(\"[data-offset]\").forEach(b=>b.onclick=()=>{manualOffset=Math.max(-10,Math.min(10,Math.round((manualOffset+Number(b.dataset.offset))*10)/10));sendControl({offset:manualOffset})});"
+"const originalUpdate=update;update=async function(){try{const d=await(await fetch(\"/api/state\",{cache:\"no-store\"})).json();manualOffset=Number(d.manual_offset)||0;$(\"fw-manual-offset\").textContent=manualOffset.toFixed(1)+\" °C\";$(\"fw-setpoint\").textContent=Number(d.setpoint_target).toFixed(1)+\" °C\";$(\"fw-total-offset\").textContent=Number(d.offset).toFixed(1)+\" °C\";$(\"fw-outdoor\").textContent=Number(d.outdoor).toFixed(1)+\" °C\";$(\"fw-boost-time\").textContent=d.boost_active?Math.ceil((Number(d.boost_remaining_sec)||0)/60)+\" min\":\"—\";$(\"fw-electricity-price\").textContent=Number(d.electricity_price).toFixed(2)+\" c/kWh\";$(\"fw-oil-price\").textContent=Number(d.oil_price).toFixed(2)+\" c/kWh\";$(\"fw-heating-mode\").textContent=d.heating_mode||\"—\";$(\"fw-motor-mode\").textContent=d.mode||\"normal\";document.querySelectorAll(\"[data-oil]\").forEach(b=>b.classList.toggle(\"active\",b.dataset.oil===(d.oil_override||\"auto\")));document.querySelectorAll(\"[data-electric]\").forEach(b=>b.classList.toggle(\"active\",b.dataset.electric===(d.electric_override||\"auto\")));document.querySelectorAll(\"[data-boost]\").forEach(b=>b.classList.toggle(\"active\",b.dataset.boost===String(!!d.boost_active)));await originalUpdate()}catch(e){cs.textContent=\"State update failed\"}};update();setInterval(update,3000);"
 "</script>";
 
 static bool parse_override(cJSON *item,heat_override_t *value) {
@@ -119,13 +156,19 @@ static esp_err_t control_post(httpd_req_t *req) {
     while(received<req->content_len){int got=httpd_req_recv(req,body+received,req->content_len-received);if(got<=0)return ota_error(req,"400 Bad Request","Incomplete control request\n");received+=got;}
     body[received]=0;cJSON *j=cJSON_Parse(body);
     if(!j)return ota_error(req,"400 Bad Request","Invalid JSON\n");
-    heat_override_t value;bool changed=false,valid=true;
+    heat_override_t value;bool changed=false,valid=true,save_offset=false;float offset_value=0;
     cJSON *oil=cJSON_GetObjectItem(j,"oil"),*electric=cJSON_GetObjectItem(j,"electric");
+    cJSON *offset=cJSON_GetObjectItem(j,"offset"),*boost=cJSON_GetObjectItem(j,"boost"),*command=cJSON_GetObjectItem(j,"command");
     xSemaphoreTake(app_state_mutex(),portMAX_DELAY);boiler_state_t *s=app_state_unsafe();
     if(oil){if(parse_override(oil,&value)){s->oil_override=value;changed=true;}else valid=false;}
     if(electric){if(parse_override(electric,&value)){s->electric_override=value;changed=true;}else valid=false;}
-    xSemaphoreGive(app_state_mutex());cJSON_Delete(j);
-    if(!valid||!changed)return ota_error(req,"400 Bad Request","Use oil/electric: auto, off or on\n");
+    if(offset){if(cJSON_IsNumber(offset)&&offset->valuedouble>=-10&&offset->valuedouble<=10){s->manual_offset=(float)offset->valuedouble;offset_value=s->manual_offset;save_offset=true;changed=true;}else valid=false;}
+    if(boost){if(cJSON_IsBool(boost)){s->boost_active=cJSON_IsTrue(boost);s->boost_until_us=s->boost_active?esp_timer_get_time()+2LL*60*60*1000000:0;changed=true;}else valid=false;}
+    xSemaphoreGive(app_state_mutex());
+    if(valid&&command&&cJSON_IsString(command)&&strcmp(command->valuestring,"calibrate")==0){changed=stepper_request_calibration();}
+    if(save_offset){nvs_handle_t nvs;if(nvs_open("boiler",NVS_READWRITE,&nvs)==ESP_OK){nvs_set_blob(nvs,"offset",&offset_value,sizeof(offset_value));nvs_commit(nvs);nvs_close(nvs);}}
+    cJSON_Delete(j);
+    if(!valid||!changed)return ota_error(req,"400 Bad Request","Invalid or unsupported control command\n");
     httpd_resp_set_type(req,"text/plain");return httpd_resp_sendstr(req,"Ohjaus päivitetty\n");
 }
 
@@ -247,12 +290,14 @@ void web_start(void) {
     cfg.recv_wait_timeout=15; cfg.send_wait_timeout=15;
     if (httpd_start(&server,&cfg)!=ESP_OK) { ESP_LOGE(TAG,"HTTP server start failed"); return; }
     const httpd_uri_t root={.uri="/",.method=HTTP_GET,.handler=index_get};
+    const httpd_uri_t history={.uri="/history",.method=HTTP_GET,.handler=history_page_get};
+    const httpd_uri_t history_api={.uri="/api/history",.method=HTTP_GET,.handler=history_api_get};
     const httpd_uri_t state={.uri="/api/state",.method=HTTP_GET,.handler=state_get};
     const httpd_uri_t health={.uri="/health",.method=HTTP_GET,.handler=health_get};
     const httpd_uri_t ota_page={.uri="/ota",.method=HTTP_GET,.handler=ota_get};
     const httpd_uri_t ota_upload={.uri="/api/ota",.method=HTTP_POST,.handler=ota_post};
     const httpd_uri_t control={.uri="/api/control",.method=HTTP_POST,.handler=control_post};
-    httpd_register_uri_handler(server,&root); httpd_register_uri_handler(server,&state); httpd_register_uri_handler(server,&health);
+    httpd_register_uri_handler(server,&root); httpd_register_uri_handler(server,&history); httpd_register_uri_handler(server,&history_api); httpd_register_uri_handler(server,&state); httpd_register_uri_handler(server,&health);
     httpd_register_uri_handler(server,&ota_page); httpd_register_uri_handler(server,&ota_upload);
     httpd_register_uri_handler(server,&control);
     ESP_LOGI(TAG,"HTTP server started");

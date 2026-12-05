@@ -1,6 +1,6 @@
 # Project state: v0.14 normal control
 
-Updated: 2026-12-04
+Updated: 2026-12-05
 
 ## Implemented
 
@@ -23,23 +23,32 @@ Updated: 2026-12-04
 - LS01 now uses the live `limit` state from the firmware API: active limit
   switch is shown red, inactive limit switch green.
 - Repository defaults use placeholders; local `sdkconfig` remains ignored.
+- Firmware HMI now includes a `History` link and `/history` view.
+- Firmware `/api/history` proxies the configured 24-hour history API; the
+  backend URL is supplied through `CONFIG_BOILER_HISTORY_URL` in local
+  `sdkconfig` and is not committed.
+- Firmware HMI now includes direct-device oil/electric overrides, boost,
+  0.1 °C manual offset controls and motor calibration. These commands use the
+  controller's own `/api/control` endpoint.
 
 ## Tested
 
-- ESP-IDF build: PASSED on Win11 with ESP-IDF v5.4.2.
+- ESP-IDF build: PASSED with ESP-IDF v5.4.4.
 - Target: ESP32.
 - Application binary: `build/boiler_iot_idf.bin`.
 - A merged full-flash image was also generated as
   `build/boiler_iot_idf-merged.bin` for a browser/serial flasher that expects
   one image at offset `0x0`.
-- Smallest application partition: 960 KiB; latest build used `0xce410` bytes,
-  leaving `0x21bf0` bytes free.
+- Smallest application partition: 960 KiB; latest build used `0xd0590` bytes,
+  leaving `0x1fa70` bytes free.
 
 ## Not tested
 
 - OTA update was performed successfully through the Win11 local web endpoint.
 - No physical relay, stepper, sensor, MQTT or long-running runtime test.
 - HMI was checked with the local Node preview and the complete ESP-IDF build.
-- The latest binary includes the LS01 indicator fix and OTA link; SHA-256:
-  `29e0df50653beaac92d568a8c280a48aa74a536232f685c778bf0a9b69b32f8c`.
-- Current device is running the updated v0.14 firmware.
+- The latest binary includes the LS01 fix, direct HMI controls and history
+  view; SHA-256:
+  `f76e5b0902a4354af2ef45c346b65fd5bad8ed8f29dab15d2c2fbc77690b34b988`.
+- New history/control-enabled binary is built but not flashed or physically
+  tested.
