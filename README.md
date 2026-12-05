@@ -18,6 +18,7 @@ it to a live heating system.
 - Embedded responsive process diagram based on the original inline SVG
 - Finnish/English HMI language selection
 - Separate 24-hour history view for boiler, outgoing, returning and setpoint
+- Browser-only interactive simulator is available under simulator/
 - Direct local HMI controls for oil/electric overrides, boost, 0.1 °C offset
   adjustment and valve calibration
 - No experimental optimization offset, optimization modes, optimization MQTT
@@ -46,6 +47,21 @@ it to a live heating system.
 - shared application state protected by a FreeRTOS mutex
 
 The project uses native ESP-IDF. It does not use Arduino or ESP-NOW.
+
+## Interactive simulator
+
+The simulator/ directory contains a browser-only demonstration of the
+controller HMI. It does not connect to a boiler, MQTT broker or device API.
+It models boiler temperature, the mixing valve, supply/return temperatures,
+PD response, energy price input, accelerated time and simulated sensor or
+network faults.
+
+Run it locally with:
+
+    node simulator/server.js
+
+Then open http://127.0.0.1:8092/. It is a safe demonstration and
+development environment, not a validated thermal model.
 
 ## Web interface
 

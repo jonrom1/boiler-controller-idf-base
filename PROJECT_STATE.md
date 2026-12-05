@@ -82,3 +82,13 @@ Updated: 2026-12-05
   25–40 °C. A future change should add validated base temperature and slope
   settings, NVS persistence, API commands and local HMI controls. This is not
   implemented yet.
+
+## Interactive simulator
+
+- Implemented locally in simulator/ as a browser-only static application.
+- It currently simulates heater and burner controls, automatic/manual valve
+  behavior, setpoint, outdoor temperature, spot price, accelerated time,
+  temperature history, PD terms, sensor faults and communication faults.
+- It has no connection to the physical boiler or controller API.
+- It is running locally on the Win11 development machine at
+  http://127.0.0.1:8092/. GitHub Pages publication is not done yet.

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Boiler Controller Interactive HMI</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <div><p class="eyebrow">BOILER CONTROLLER · SIMULATION</p><h1>Interactive HMI</h1></div>
+      <div class="status-pills"><span class="pill safe">Simulation only</span><span id="clock" class="pill">00:00:00</span></div>
+    </header>
+    <section class="notice"><strong>No connection to real heating equipment.</strong> Everything on this page is simulated locally in your browser. Change inputs, speed up time, and observe the control response.</section>
+    <section class="layout">
+      <article class="card process-card">
+        <div class="card-heading"><div><span class="eyebrow">LIVE MODEL</span><h2>Heating process</h2></div><button id="reset" class="button secondary">Reset simulation</button></div>
+        <svg id="process" viewBox="0 0 900 440" role="img" aria-label="Simulated boiler heating process">
+          <defs><linearGradient id="boilerFill" x1="0" x2="1"><stop stop-color="#293743"/><stop offset="1" stop-color="#17222b"/></linearGradient><marker id="arrowRed" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#ed806d"/></marker><marker id="arrowBlue" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#73b9ee"/></marker></defs>
+          <path class="pipe hot" d="M455 105 H760 V285 H665" marker-end="url(#arrowRed)"/><path class="pipe cold" d="M665 335 H760 V105" marker-end="url(#arrowBlue)"/><path class="pipe neutral" d="M665 285 H600 V335 H665"/>
+          <rect x="300" y="95" width="155" height="245" rx="18" fill="url(#boilerFill)" stroke="#8595a3" stroke-width="2"/><path class="water" d="M315 275 Q375 250 440 275 V320 H315Z"/>
+          <text x="377" y="145" text-anchor="middle" class="svg-title">BOILER</text><text id="boiler-temp" x="377" y="205" text-anchor="middle" class="svg-value">35.0 °C</text><text x="377" y="228" text-anchor="middle" class="svg-label">tank temperature</text>
+          <circle id="heater-light" cx="340" cy="265" r="7" class="indicator off"/><text x="355" y="270" class="svg-label">6 kW electric heater</text><circle id="burner-light" cx="340" cy="292" r="7" class="indicator off"/><text x="355" y="297" class="svg-label">oil burner</text>
+          <g><path d="M585 285 L610 267 L635 285 L610 303 Z" fill="#344653" stroke="#b8c5ce" stroke-width="2"/><path d="M597 285 H623 M610 272 V298" stroke="#e4edf2" stroke-width="2"/><text x="610" y="333" text-anchor="middle" class="svg-label">MIXING VALVE</text><text id="valve-value" x="610" y="350" text-anchor="middle" class="svg-value small">45%</text></g>
+          <rect x="760" y="85" width="105" height="260" rx="12" fill="#24313b" stroke="#647683"/><text x="812" y="125" text-anchor="middle" class="svg-title">FLOOR</text><text x="812" y="145" text-anchor="middle" class="svg-title">HEATING</text><text id="outgoing-temp" x="812" y="215" text-anchor="middle" class="svg-value">28.0 °C</text><text x="812" y="237" text-anchor="middle" class="svg-label">supply</text><text id="returning-temp" x="812" y="285" text-anchor="middle" class="svg-value">25.0 °C</text><text x="812" y="307" text-anchor="middle" class="svg-label">return</text>
+          <text x="455" y="385" class="svg-label">Flow is animated according to valve position and simulated heat demand.</text>
+        </svg>
+      </article>
+      <aside class="sidebar">
+        <article class="card controls"><div class="card-heading"><div><span class="eyebrow">INPUTS</span><h2>Experiment</h2></div></div>
+          <label>Electric heater <button id="heater" class="toggle">OFF</button></label><label>Oil burner <button id="burner" class="toggle">OFF</button></label>
+          <label>Control mode<select id="mode"><option value="auto">Automatic PD</option><option value="manual">Manual valve</option></select></label>
+          <label>Flow setpoint <output id="setpoint-out">30.0 °C</output><input id="setpoint" type="range" min="20" max="45" step=".1" value="30"></label>
+          <label>Valve position <output id="valve-out">45 %</output><input id="valve" type="range" min="0" max="100" step="1" value="45"></label>
+          <label>Outdoor temperature <output id="outdoor-out">0.0 °C</output><input id="outdoor" type="range" min="-25" max="25" step=".1" value="0"></label>
+          <label>Spot price <output id="price-out">8.0 c/kWh</output><input id="price" type="range" min="0" max="40" step=".1" value="8"></label>
+          <div class="button-row"><button id="sensor-fault" class="button secondary">Sensor fault</button><button id="network-fault" class="button secondary">Network fault</button></div>
+        </article>
+        <article class="card time-card"><label>Simulation speed <output id="speed-out">60×</output><input id="speed" type="range" min="1" max="60" step="1" value="60"></label><div class="button-row"><button id="pause" class="button">Pause</button><button id="step" class="button secondary">Step 1 min</button></div></article>
+      </aside>
+    </section>
+    <section class="metrics"><article class="card metric"><span>PD error</span><strong id="pd-error">2.0 °C</strong><small>setpoint − supply</small></article><article class="card metric"><span>P term</span><strong id="p-term">1.00</strong><small>proportional response</small></article><article class="card metric"><span>D term</span><strong id="d-term">0.00</strong><small>change damping</small></article><article class="card metric"><span>System state</span><strong id="system-state">Heating</strong><small id="fault-state">All simulated sensors OK</small></article></section>
+    <article class="card chart-card"><div class="card-heading"><div><span class="eyebrow">HISTORY</span><h2>Temperature response</h2></div><span class="legend"><i class="hot-dot"></i> Supply <i class="blue-dot"></i> Return <i class="white-dot"></i> Setpoint</span></div><svg id="chart" viewBox="0 0 1000 260" role="img" aria-label="Temperature history chart"><path class="grid" d="M45 25H980 M45 80H980 M45 135H980 M45 190H980 M45 235H980"/><polyline id="chart-setpoint" class="line target" points="45,135"/><polyline id="chart-supply" class="line hot-line" points="45,135"/><polyline id="chart-return" class="line blue-line" points="45,135"/><text x="48" y="22" class="axis">45 °C</text><text x="48" y="232" class="axis">20 °C</text></svg></article>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
