@@ -9,6 +9,11 @@ This is an experimental, AI-assisted and human-reviewed project. It is not a
 certified safety product. Validate the firmware on a bench before connecting
 it to a live heating system.
 
+**[Open the live interactive HMI simulator](https://jonrom1.github.io/boiler-controller-idf-base/)**
+
+The Pages site is a browser-only simulation. It does not connect to a real
+boiler, controller, MQTT broker or home network.
+
 ## Current status
 
 - ESP-IDF project for ESP32
@@ -56,12 +61,13 @@ MQTT broker or device API; the state and control endpoints are simulated
 locally. It models boiler temperature, the mixing valve, supply/return
 temperatures, energy price input, accelerated time and simulated faults.
 
-Run it locally with:
+Run the local HMI simulator with two terminals:
 
-    node simulator/server.js
+    PORT=8093 node simulator/server.js
+    BOILER_IOT_HOST=127.0.0.1 BOILER_IOT_PORT=8093 BOILER_PREVIEW_PORT=8092 BOILER_SIMULATION_UI=1 node tools/hmi_preview_server.js
 
-Then open http://127.0.0.1:8092/. It is a safe demonstration and
-development environment, not a validated thermal model.
+Then open http://127.0.0.1:8092/. It is a safe demonstration and development
+environment, not a validated thermal model.
 
 ## Web interface
 
