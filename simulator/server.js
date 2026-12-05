@@ -52,7 +52,17 @@ const server=http.createServer(async(req,res)=>{
     if(body.command==='calibrate')state.mode='calibration';
     return json(res,{ok:true,simulated:true});
   }
-  if(req.method==='POST'&&req.url==='/api/command'){const body=await readBody(req);if(typeof body.outdoor==='number')state.outdoor=body.outdoor;if(typeof body.spot_price==='number')state.spot_price=body.spot_price;return json(res,{ok:true,simulated:true})}
+  if(req.method==='POST'&&req.url==='/api/command'){
+    const body=await readBody(req);
+    if(typeof body.offset==='number')state.manual_offset=clamp(body.offset,-10,10);
+    if(typeof body.boost==='boolean'){state.boost_active=body.boost;state.boost_remaining_sec=body.boost?1800:0}
+    if(typeof body.oil==='string')state.oil_override=body.oil;
+    if(typeof body.electric==='string')state.electric_override=body.electric;
+    if(body.command==='calibrate')state.mode='calibration';
+    if(typeof body.outdoor==='number')state.outdoor=body.outdoor;
+    if(typeof body.spot_price==='number')state.spot_price=body.spot_price;
+    return json(res,{ok:true,simulated:true});
+  }
   if(req.method==='POST'&&req.url==='/api/simulate'){
     const body=await readBody(req);
     if(body.reset){Object.assign(state,initial);paused=false;speed=60;sensorFault=false;networkFault=false;history=[]}
