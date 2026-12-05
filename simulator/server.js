@@ -56,4 +56,5 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='GET'&&req.url==='/health')return json(res,{ok:true,simulated:true});
   res.writeHead(404);res.end('Not found');
 });
-server.listen(8092,'127.0.0.1',()=>console.log('Boiler HMI simulator: http://127.0.0.1:8092/'));
+const port=Number(process.env.PORT||8093);
+server.listen(port,'127.0.0.1',()=>console.log('Boiler simulation API: http://127.0.0.1:'+port+'/'));
