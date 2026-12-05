@@ -1,14 +1,14 @@
 (function () {
   const originalFetch = window.fetch.bind(window);
   const initial = {
-    boiler: 35, outgoing: 28, returning: 25, setpoint_target: 30,
+    boiler: 55, outgoing: 35, returning: 30, setpoint_target: 30,
     offset: 0, manual_offset: 0, auto_offset: 0, outdoor: 0, forecast: -1,
-    valve_percent: 45, electric_enable: false, oil_boiler_enable: false,
+    valve_percent: 55, electric_enable: false, oil_boiler_enable: false,
     electric_override: 'auto', oil_override: 'auto', boost_active: false,
     boost_remaining_sec: 0, electricity_price: 8, oil_price: 12,
     heating_mode: '', mode: 'normal', limit: false, source: 'outdoor',
     transfer_period: 3, fw_version: 'boiler-iot-idf v0.14-normal-control · SIMULATOR',
-    stepper_position: 280, stepper_calibrated: true, stepper_moving: false
+    stepper_position: 342, stepper_calibrated: true, stepper_moving: false
   };
   let state = {...initial};
   let speed = 60;
@@ -16,7 +16,7 @@
   let sensorFault = false;
   let networkFault = false;
   let calibration = 0;
-  let calibrationStart = 280;
+  let calibrationStart = 342;
   let history = [];
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -50,12 +50,12 @@
     const heat = (state.electric_enable ? 6 : 0) + (state.oil_boiler_enable ? 8 : 0);
     const ambient = 12 + state.outdoor * 0.08;
     state.boiler += ((heat * 0.045) - (state.boiler - ambient) * 0.004) * seconds;
-    const target = state.boiler - (state.boiler - (ambient + 3)) * ((100 - state.valve_percent) / 100);
+    const target = ambient + 3 + (state.boiler - (ambient + 3)) * (state.valve_percent / 100);
     state.outgoing += (target - state.outgoing) * Math.min(0.9, 0.035 * seconds);
     state.returning += (state.outgoing - state.returning) * Math.min(0.8, 0.012 * seconds);
     state.boiler = clamp(state.boiler, ambient, 95);
-    state.outgoing = clamp(state.outgoing, ambient, 90);
-    state.returning = clamp(state.returning, ambient, 85);
+    state.outgoing = clamp(state.outgoing, ambient, state.boiler - 1.5);
+    state.returning = clamp(state.returning, ambient, state.outgoing - 1);
     state.forecast = state.outdoor - 1.5;
     state.offset = state.manual_offset + state.auto_offset;
     state.setpoint_target = clamp(25 - 0.4 * state.outdoor + state.offset, 25, 40);

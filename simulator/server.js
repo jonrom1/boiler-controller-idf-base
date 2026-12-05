@@ -11,7 +11,7 @@ const decodeCStrings=text=>text.split(/\r?\n/).map(line=>line.trim()).filter(lin
 const baseHtml=decodeCStrings(htmlMatch[1]);
 const localHmi=decodeCStrings(hmiSource);
 
-const initial={boiler:35,supply:28,returning:25,setpoint:30,setpoint_target:30,outdoor:0,forecast:1.5,valve_percent:45,manual_offset:0,auto_offset:0,offset:0,oil_override:'auto',electric_override:'auto',oil_boiler_enable:false,electric_enable:false,boost_active:false,boost_remaining_sec:0,heating_mode:'electric',mode:'normal',source:'outdoor',transfer_period:1,spot_price:8,oil_price:19.85,electricity_price:8,stepper_position:280,stepper_calibrated:true,stepper_moving:false,limit:false,fw_version:'Interactive HMI simulator'};
+const initial={boiler:55,supply:35,returning:30,setpoint:30,setpoint_target:30,outdoor:0,forecast:1.5,valve_percent:55,manual_offset:0,auto_offset:0,offset:0,oil_override:'auto',electric_override:'auto',oil_boiler_enable:false,electric_enable:false,boost_active:false,boost_remaining_sec:0,heating_mode:'electric',mode:'normal',source:'outdoor',transfer_period:1,spot_price:8,oil_price:19.85,electricity_price:8,stepper_position:342,stepper_calibrated:true,stepper_moving:false,limit:false,fw_version:'Interactive HMI simulator'};
 const state={...initial};
 let paused=false,speed=60,sensorFault=false,networkFault=false,calibrationRemaining=0,calibrationStartPosition=0,calibrationStartValve=0,history=[];
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
@@ -37,10 +37,10 @@ function tick(seconds){
   const heat=(state.electric_enable?6:0)+(state.oil_boiler_enable?8:0),ambient=12+state.outdoor*.08;
   state.boiler+=((heat*.045)-(state.boiler-ambient)*.004)*seconds;
   state.valve_percent=clamp(state.valve_percent+error*.8,0,100);
-  const target=state.boiler-(state.boiler-(ambient+3))*((100-state.valve_percent)/100);
+  const target=ambient+3+(state.boiler-(ambient+3))*(state.valve_percent/100);
   state.supply+=(target-state.supply)*Math.min(.9,.035*seconds);
   state.returning+=(state.supply-state.returning)*Math.min(.8,.012*seconds);
-  state.boiler=clamp(state.boiler,ambient,95);state.supply=clamp(state.supply,ambient,90);state.returning=clamp(state.returning,ambient,85);
+  state.boiler=clamp(state.boiler,ambient,95);state.supply=clamp(state.supply,ambient,state.boiler-1.5);state.returning=clamp(state.returning,ambient,state.supply-1);
   state.stepper_position=Math.round(state.valve_percent*6.22);state.limit=state.valve_percent<=0.5;
   state.offset=state.manual_offset+state.auto_offset;state.setpoint_target=state.setpoint+state.offset;
   if(state.boost_remaining_sec>0){state.boost_remaining_sec=Math.max(0,state.boost_remaining_sec-seconds);state.boost_active=state.boost_remaining_sec>0}
