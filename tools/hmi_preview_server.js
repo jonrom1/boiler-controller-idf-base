@@ -396,7 +396,9 @@ const server = http.createServer((req, res) => {
 const exportDir = process.env.BOILER_EXPORT_DIR;
 if (exportDir) {
   fs.mkdirSync(exportDir, {recursive: true});
-  fs.writeFileSync(exportDir + '/index.html', '<script>window.__pagesSimulation=true;</script>' + previewHtml + '<script src="pages-simulator.js"></script>');
+  const simulatorBadge = '<style>#pages-simulator-badge{position:fixed;z-index:10;left:12px;top:12px;padding:7px 11px;border:1px solid #55d68b;border-radius:6px;background:#172b22;color:#9fe0b8;font:600 11px Arial,sans-serif;letter-spacing:.08em}</style><div id="pages-simulator-badge">SIMULATOR · NO REAL HARDWARE</div>';
+  const pageHtml = previewHtml.replace('<title>Kattilan prosessikuva</title>', '<title>Boiler Controller Interactive HMI Simulator</title>');
+  fs.writeFileSync(exportDir + '/index.html', '<script>window.__pagesSimulation=true;</script>' + simulatorBadge + pageHtml + '<script src="pages-simulator.js"></script>');
   fs.writeFileSync(exportDir + '/history.html', historyHtml);
   process.exit(0);
 }

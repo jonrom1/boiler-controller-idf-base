@@ -7,7 +7,7 @@
     electric_override: 'auto', oil_override: 'auto', boost_active: false,
     boost_remaining_sec: 0, electricity_price: 8, oil_price: 12,
     heating_mode: '', mode: 'normal', limit: false, source: 'outdoor',
-    transfer_period: 3, fw_version: 'boiler-iot-idf v0.14-normal-control',
+    transfer_period: 3, fw_version: 'boiler-iot-idf v0.14-normal-control · SIMULATOR',
     stepper_position: 280, stepper_calibrated: true, stepper_moving: false
   };
   let state = {...initial};
