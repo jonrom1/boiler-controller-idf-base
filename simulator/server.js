@@ -13,13 +13,16 @@ const localHmi=decodeCStrings(hmiSource);
 
 const initial={boiler:35,supply:28,returning:25,setpoint:30,setpoint_target:30,outdoor:0,forecast:1.5,valve_percent:45,manual_offset:0,auto_offset:0,offset:0,oil_override:'auto',electric_override:'auto',oil_boiler_enable:false,electric_enable:false,boost_active:false,boost_remaining_sec:0,heating_mode:'electric',mode:'normal',source:'outdoor',transfer_period:1,spot_price:8,oil_price:19.85,electricity_price:8,stepper_position:280,stepper_calibrated:true,stepper_moving:false,limit:false,fw_version:'Interactive HMI simulator'};
 const state={...initial};
-let paused=false,speed=60,sensorFault=false,networkFault=false,calibrationRemaining=0,history=[];
+let paused=false,speed=60,sensorFault=false,networkFault=false,calibrationRemaining=0,calibrationStartPosition=0,calibrationStartValve=0,history=[];
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 function tick(seconds){
   if(paused)return;
   if(state.mode==='calibration'){
     calibrationRemaining=Math.max(0,calibrationRemaining-seconds);
-    state.stepper_moving=true;state.stepper_calibrated=false;state.limit=false;state.valve_percent=0;
+    const progress=calibrationRemaining/144;
+    state.stepper_moving=true;state.stepper_calibrated=false;state.limit=false;
+    state.stepper_position=Math.round(calibrationStartPosition*progress);
+    state.valve_percent=calibrationStartValve*progress;
     if(calibrationRemaining===0){state.mode='normal';state.stepper_moving=false;state.stepper_calibrated=true;state.limit=true;state.stepper_position=0}
     history.push({boiler:state.boiler,outgoing:state.supply,returning:state.returning,setpoint:state.setpoint,timestamp:Date.now()});
     return;
@@ -56,7 +59,7 @@ const server=http.createServer(async(req,res)=>{
     if(typeof body.boost==='boolean'){state.boost_active=body.boost;state.boost_remaining_sec=body.boost?1800:0}
     if(typeof body.oil==='string')state.oil_override=body.oil;
     if(typeof body.electric==='string')state.electric_override=body.electric;
-    if(body.command==='calibrate'){state.mode='calibration';state.stepper_calibrated=false;state.stepper_moving=true;state.limit=false;calibrationRemaining=144}
+    if(body.command==='calibrate'){state.mode='calibration';state.stepper_calibrated=false;state.stepper_moving=true;state.limit=false;calibrationRemaining=144;calibrationStartPosition=state.stepper_position;calibrationStartValve=state.valve_percent}
     return json(res,{ok:true,simulated:true});
   }
   if(req.method==='POST'&&req.url==='/api/command'){
@@ -65,14 +68,14 @@ const server=http.createServer(async(req,res)=>{
     if(typeof body.boost==='boolean'){state.boost_active=body.boost;state.boost_remaining_sec=body.boost?1800:0}
     if(typeof body.oil==='string')state.oil_override=body.oil;
     if(typeof body.electric==='string')state.electric_override=body.electric;
-    if(body.command==='calibrate'){state.mode='calibration';state.stepper_calibrated=false;state.stepper_moving=true;state.limit=false;calibrationRemaining=144}
+    if(body.command==='calibrate'){state.mode='calibration';state.stepper_calibrated=false;state.stepper_moving=true;state.limit=false;calibrationRemaining=144;calibrationStartPosition=state.stepper_position;calibrationStartValve=state.valve_percent}
     if(typeof body.outdoor==='number')state.outdoor=body.outdoor;
     if(typeof body.spot_price==='number')state.spot_price=body.spot_price;
     return json(res,{ok:true,simulated:true});
   }
   if(req.method==='POST'&&req.url==='/api/simulate'){
     const body=await readBody(req);
-    if(body.reset){Object.assign(state,initial);paused=false;speed=60;sensorFault=false;networkFault=false;calibrationRemaining=0;history=[]}
+    if(body.reset){Object.assign(state,initial);paused=false;speed=60;sensorFault=false;networkFault=false;calibrationRemaining=0;calibrationStartPosition=0;calibrationStartValve=0;history=[]}
     if(typeof body.setpoint==='number')state.setpoint=clamp(body.setpoint,20,45);
     if(typeof body.outdoor==='number')state.outdoor=clamp(body.outdoor,-25,25);
     if(typeof body.price==='number'){state.spot_price=clamp(body.price,0,40);state.electricity_price=state.spot_price}
