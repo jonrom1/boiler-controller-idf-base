@@ -172,7 +172,7 @@ const simulationScript = simulationUi ? [
   'document.getElementById("sim-pause").onclick=async function(){this.classList.toggle("active");applyLanguage();await post({paused:this.classList.contains("active")})};',
   'document.getElementById("sim-reset").onclick=()=>post({reset:true});',
   'for(const id of ["sim-sensor-fault","sim-network-fault"])document.getElementById(id).onclick=function(){this.classList.toggle("active");post({[id==="sim-sensor-fault"?"sensorFault":"networkFault"]:this.classList.contains("active")})};',
-  'document.addEventListener("click",e=>{const b=e.target.closest("[data-control]");if(b){const [kind,value]=b.dataset.control.split(":");fetch("/api/control",{method:"POST",headers:{"Content-Type":"application/json","X-Boiler-Control-Confirm":"apply"},body:JSON.stringify({[kind]:value})}).then(()=>setTimeout(()=>window.location.reload(),150))}});',
+  'document.addEventListener("click",e=>{const b=e.target.closest("[data-control]");if(b){const [kind,value]=b.dataset.control.split(":");const body=JSON.stringify({[kind]:value});if(window.__pagesSimulation){post({control:{[kind]:value}})}else{fetch("/api/control",{method:"POST",headers:{"Content-Type":"application/json","X-Boiler-Control-Confirm":"apply"},body}).then(()=>setTimeout(()=>window.location.reload(),150))}}});',
   'const languageButton=document.getElementById("lang");if(languageButton)languageButton.addEventListener("click",()=>setTimeout(applyLanguage,0));applyLanguage();})();</script>'
 ].join('') : '';
 const previewHtml = html.replace('</svg>', '<style>#firmware-controls{display:none}</style>' + localControls + '</svg>') + `<script>
@@ -392,6 +392,14 @@ const server = http.createServer((req, res) => {
   }
   send(res, 404, 'text/plain; charset=utf-8', 'Not found\n');
 });
+
+const exportDir = process.env.BOILER_EXPORT_DIR;
+if (exportDir) {
+  fs.mkdirSync(exportDir, {recursive: true});
+  fs.writeFileSync(exportDir + '/index.html', '<script>window.__pagesSimulation=true;</script>' + previewHtml + '<script src="pages-simulator.js"></script>');
+  fs.writeFileSync(exportDir + '/history.html', historyHtml);
+  process.exit(0);
+}
 
 const previewPort = Number(process.env.BOILER_PREVIEW_PORT || 8091);
 server.listen(previewPort, '0.0.0.0', () => console.log('Boiler HMI preview: http://127.0.0.1:' + previewPort + '/'));

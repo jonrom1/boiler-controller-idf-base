@@ -18,6 +18,7 @@ dependencies.lock
 # Local preview and tool logs
 *.log
 *.err
+pages-site/
 
 # Local backup copies
 *.bak-*

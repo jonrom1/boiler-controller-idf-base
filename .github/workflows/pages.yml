@@ -24,10 +24,13 @@ jobs:
       - name: Configure Pages
         uses: actions/configure-pages@v5
 
+      - name: Build Pages site
+        run: node tools/build_pages_site.js
+
       - name: Upload simulator
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./simulator
+          path: ./pages-site
 
       - name: Deploy
         id: deployment
