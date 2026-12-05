@@ -41,6 +41,7 @@ function tick(seconds){
   state.supply+=(target-state.supply)*Math.min(.9,.035*seconds);
   state.returning+=(state.supply-state.returning)*Math.min(.8,.012*seconds);
   state.boiler=clamp(state.boiler,ambient,95);state.supply=clamp(state.supply,ambient,90);state.returning=clamp(state.returning,ambient,85);
+  state.stepper_position=Math.round(state.valve_percent*6.22);state.limit=state.valve_percent<=0.5;
   state.offset=state.manual_offset+state.auto_offset;state.setpoint_target=state.setpoint+state.offset;
   if(state.boost_remaining_sec>0){state.boost_remaining_sec=Math.max(0,state.boost_remaining_sec-seconds);state.boost_active=state.boost_remaining_sec>0}
   history.push({boiler:state.boiler,outgoing:state.supply,returning:state.returning,setpoint:state.setpoint,timestamp:Date.now()});if(history.length>720)history.shift();
