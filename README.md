@@ -50,11 +50,11 @@ The project uses native ESP-IDF. It does not use Arduino or ESP-NOW.
 
 ## Interactive simulator
 
-The simulator/ directory contains a browser-only demonstration of the
-controller HMI. It does not connect to a boiler, MQTT broker or device API.
-It models boiler temperature, the mixing valve, supply/return temperatures,
-PD response, energy price input, accelerated time and simulated sensor or
-network faults.
+The simulator/ directory serves the same HMI source as the firmware, using
+the original inline SVG and local HMI asset. It does not connect to a boiler,
+MQTT broker or device API; the state and control endpoints are simulated
+locally. It models boiler temperature, the mixing valve, supply/return
+temperatures, energy price input, accelerated time and simulated faults.
 
 Run it locally with:
 
