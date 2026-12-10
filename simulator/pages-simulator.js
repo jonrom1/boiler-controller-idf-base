@@ -11,18 +11,27 @@
     boost_remaining_sec: 0, spot_price: 8, transfer_price: 4.65, electricity_price: 12.65, oil_price: 19.85,
     heating_mode: 'electric', mode: 'normal', limit: false, source: 'outdoor',
     transfer_period: 1, fw_version: 'Interactive HMI simulator',
-    stepper_position: 342, stepper_calibrated: true, stepper_moving: false
+    stepper_position: -341, steps: -341, max_steps: -620, stepper_calibrated: true, stepper_moving: false, limit: false
   };
   let state = {...initial};
   let speed = 60;
   let paused = false;
   let sensorFault = false;
   let networkFault = false;
-  let calibration = 0;
-  let calibrationStart = 342;
+  let calibrationStepsRemaining = 0;
   let history = [];
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  const STEPPER_CLOSED_POSITION = 0;
+  const STEPPER_OPEN_POSITION = -620;
+  const STEPPER_STEP_PERIOD_SEC = 0.2;
+  function syncValveState() {
+    state.stepper_position = clamp(Math.round(state.stepper_position), STEPPER_OPEN_POSITION, STEPPER_CLOSED_POSITION);
+    state.steps = state.stepper_position;
+    state.max_steps = STEPPER_OPEN_POSITION;
+    state.valve_percent = clamp((state.stepper_position / STEPPER_OPEN_POSITION) * 100, 0, 100);
+    state.limit = state.stepper_position === STEPPER_CLOSED_POSITION;
+  }
   // Thermal model: 180 litres of water, 6 kW electric heater and 20 kW oil burner.
   const BOILER_VOLUME_L = 180;
   const WATER_HEAT_CAPACITY_KJ_PER_C = BOILER_VOLUME_L * 4.186;
@@ -74,20 +83,18 @@
   const textResponse = text => new Response(text, {status: 200});
 
   function step(seconds) {
-    if (calibration > 0) {
-      calibration -= seconds;
+    if (calibrationStepsRemaining > 0) {
+      const movedSteps = Math.min(calibrationStepsRemaining, Math.max(1, Math.floor(seconds / STEPPER_STEP_PERIOD_SEC)));
+      calibrationStepsRemaining -= movedSteps;
+      state.stepper_position = Math.min(STEPPER_CLOSED_POSITION, state.stepper_position + movedSteps);
       state.stepper_moving = true;
       state.stepper_calibrated = false;
-      state.limit = false;
-      state.stepper_position = Math.max(0, Math.round(calibrationStart * Math.max(0, calibration / 144)));
-      state.valve_percent = state.stepper_position / 6.22;
-      if (calibration <= 0) {
-        state.stepper_position = 0;
-        state.valve_percent = 0;
-        state.limit = true;
+      if (calibrationStepsRemaining <= 0) {
+        state.stepper_position = STEPPER_CLOSED_POSITION;
         state.stepper_moving = false;
         state.stepper_calibrated = true;
       }
+      syncValveState();
     } else {
       const error = sensorFault ? 0 : state.setpoint_target - state.outgoing;
       const pricesValid = Number.isFinite(Number(state.spot_price)) && Number.isFinite(Number(state.transfer_price)) && Number.isFinite(Number(state.oil_price));
@@ -109,9 +116,18 @@
         if (state.oil_boiler_enable) state.oil_boiler_enable = state.boiler < state.oil_stop_c;
         else state.oil_boiler_enable = state.boiler <= state.oil_start_c;
       } else state.oil_boiler_enable = false;
-      state.valve_percent = clamp(state.valve_percent + error * 0.8, 0, 100);
-      state.stepper_position = Math.round(state.valve_percent * 6.22);
-      state.limit = state.valve_percent <= 0.5;
+      const absError = Math.abs(error);
+      let stepRate = 0;
+      let direction = 0;
+      if (!sensorFault && absError > 0.125) {
+        stepRate = clamp((absError - 0.125) * 1.5, 0.5, 5);
+        direction = error > 0 ? -1 : 1;
+        const movedSteps = Math.max(1, Math.floor(stepRate * seconds));
+        state.stepper_position += direction * movedSteps;
+      }
+      state.stepper_speed = direction * stepRate;
+      state.stepper_moving = direction !== 0;
+      syncValveState();
     }
     const heatKw = (state.electric_enable ? ELECTRIC_HEATER_KW : 0) + (state.oil_boiler_enable ? OIL_BURNER_KW : 0);
     const ambient = 12 + state.outdoor * 0.08;
@@ -158,12 +174,12 @@
     if (body.electric) state.electric_enable = body.electric === 'on' || (body.electric === 'auto' && state.boiler < state.setpoint_target - 1);
     if (typeof body.offset === 'number') state.manual_offset = clamp(body.offset, -10, 10);
     if (typeof body.boost === 'boolean') { state.boost_active = body.boost; state.boost_remaining_sec = body.boost ? 1800 : 0; }
-    if (body.command === 'calibrate') { calibration = 144; calibrationStart = state.stepper_position; state.mode = 'calibration'; }
+    if (body.command === 'calibrate') { calibrationStepsRemaining = Math.abs(state.stepper_position); state.mode = 'calibration'; state.stepper_calibrated = false; state.stepper_moving = calibrationStepsRemaining > 0; }
     return textResponse('Simulation command accepted\n');
   }
 
   function simulate(body) {
-    if (body.reset) { state = {...initial}; speed = 60; paused = false; sensorFault = false; networkFault = false; history = []; }
+    if (body.reset) { state = {...initial}; calibrationStepsRemaining = 0; speed = 60; paused = false; sensorFault = false; networkFault = false; history = []; syncValveState(); }
     if (typeof body.setpoint === 'number') state.setpoint = clamp(body.setpoint, 20, 45);
     if (typeof body.outdoor === 'number') state.outdoor = body.outdoor;
     if (typeof body.price === 'number') { state.spot_price = clamp(body.price, 0, 40); state.electricity_price = state.spot_price + state.transfer_price; }
@@ -182,7 +198,7 @@
   window.fetch = function (input, init) {
     const url = typeof input === 'string' ? input : input.url;
     if (!url.startsWith('/api/')) return originalFetch(input, init);
-    if (url === '/api/state') return Promise.resolve(response({...state, mode: calibration > 0 ? 'calibration' : 'normal'}));
+    if (url === '/api/state') return Promise.resolve(response({...state, mode: calibrationStepsRemaining > 0 ? 'calibration' : 'normal'}));
     let body = {};
     try { body = JSON.parse((init && init.body) || '{}'); } catch (_) {}
     if (url === '/api/control' || url === '/api/command') return Promise.resolve(control(body));
@@ -192,5 +208,6 @@
   };
 
   for (let i = 0; i < 30; i++) step(1);
-  setInterval(() => { if (!paused || calibration > 0) step(speed); }, 1000);
+  syncValveState();
+  setInterval(() => { if (!paused || calibrationStepsRemaining > 0) step(speed); }, 1000);
 })();
