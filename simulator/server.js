@@ -164,7 +164,9 @@ function tick(seconds){
   if(state.boost_remaining_sec>0){state.boost_remaining_sec=Math.max(0,state.boost_remaining_sec-seconds);state.boost_active=state.boost_remaining_sec>0}
   history.push({boiler:state.boiler,outgoing:state.supply,returning:state.returning,setpoint:state.setpoint,timestamp:Date.now()});if(history.length>720)history.shift();
 }
-setInterval(()=>tick(speed),1000);
+// Keep normal valve movement and calibration on the firmware's 200 ms cadence.
+// The simulator speed scales elapsed simulated time, not the motor semantics.
+setInterval(()=>tick(speed/5),200);
 function json(res,value,status=200){const body=JSON.stringify(value);res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','Content-Length':Buffer.byteLength(body)});res.end(body)}
 function readBody(req){return new Promise(resolve=>{let body='';req.on('data',chunk=>body+=chunk);req.on('end',()=>{try{resolve(JSON.parse(body||'{}'))}catch{resolve({})}})})}
 function stateSnapshot(){return {...state,outgoing:state.supply,returning:state.returning,delta:state.supply-state.returning,setpoint_target:state.setpoint+state.offset,steps:state.stepper_position,max_steps:STEPPER_OPEN_POSITION,stepper_speed:state.stepper_speed||0,stepper_speed_limit:5,stepper_moving:state.stepper_moving,stepper_calibrated:state.stepper_calibrated,stepper_enabled:true,stepper_fault:false,limit:state.limit,temperatures_valid:true,sensor_age_ms:100,sensor_errors:0,wifi:true,mqtt:false,mqtt_reconnects:0}}
