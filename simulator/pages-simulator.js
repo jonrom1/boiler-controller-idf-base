@@ -209,8 +209,5 @@
 
   for (let i = 0; i < 30; i++) step(1);
   syncValveState();
-  // Keep the motor animation at the same 200 ms cadence as the firmware.
-  // `speed` scales simulated elapsed time; it must not turn calibration into
-  // a single jump to the limit.
-  setInterval(() => { if (!paused || calibrationStepsRemaining > 0) step(speed / 5); }, 200);
+  setInterval(() => { if (!paused || calibrationStepsRemaining > 0) step(speed); }, 1000);
 })();
