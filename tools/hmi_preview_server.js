@@ -61,6 +61,7 @@ const localControls = `
   <path class="flow-arrow-return" d="M380 292 H340"/>
 </g>
 <text id="local-controller-name" x="36" y="42" font-size="20" font-weight="600" fill="#dce3e9">Kattilanohjaus</text>
+<text id="local-limit-status" x="176" y="255" text-anchor="middle" font-size="10" fill="#a8b4bf">LS: —</text>
 <path d="M382 22 V48 M548 22 V48 M682 22 V48" stroke="#596773" stroke-width="1"/>
 <text id="local-date" x="400" y="39" font-size="13" fill="#dce3e9">—</text>
 <text id="local-time" x="566" y="39" font-size="13" fill="#dce3e9">—</text>
@@ -575,6 +576,8 @@ const previewHtml = previewBaseHtml.replace('</svg>', '<style>#firmware-controls
       const supplyTemperature=Number(d.outgoing), setpointTemperature=Number(d.setpoint_target), supplyDelta=supplyTemperature-setpointTemperature;
       const supplyTemperatureEl=document.getElementById('supply-temperature'); if(supplyTemperatureEl)supplyTemperatureEl.style.fill=Number.isFinite(supplyDelta)?(supplyDelta>1?'#ff7070':supplyDelta<-1?'#63b3ed':'#72ff3d'):'';
       const uiLang=localStorage.getItem('boiler-lang')||'fi',uiText=localText[uiLang]||localText.fi;
+      const limitStatus=document.getElementById('local-limit-status');
+      if(limitStatus)limitStatus.textContent=d.limit?(uiLang==='en'?'LS: CLOSED':'LS: KIINNI'):(uiLang==='en'?'LS: OPEN':'LS: AUKI');
       document.getElementById('local-boiler-card-title').textContent=uiText.boilerStatus;
       document.getElementById('local-boiler-temp-value').textContent=temperature(d.boiler);
       const electricSelected=d.heating_mode==='electric';
