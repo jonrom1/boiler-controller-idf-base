@@ -1,9 +1,12 @@
 (function () {
   const originalFetch = window.fetch.bind(window);
   const initial = {
-    boiler: 55, outgoing: 35, returning: 30, setpoint_target: 30,
+    boiler: 55, outgoing: 35, returning: 30, slab_temperature: 22, indoor_temperature: 21, floor_transfer_kw: 0,
+    floor_transfer_kw: 0, slab_charge_kw: 0, floor_to_room_kw: 0, building_loss_kw: 0, floor_energy_kwh: 0, floor_to_room_energy_kwh: 0,
+    building_loss_kwh: 0, electric_energy_kwh: 0, oil_energy_kwh: 0, setpoint_target: 30,
     offset: 0, manual_offset: 0, auto_offset: 0, outdoor: 0, forecast: -1,
     valve_percent: 55, electric_enable: false, oil_boiler_enable: false,
+    oil_start_c: 40, oil_stop_c: 75, electric_start_margin_c: 5, electric_stop_margin_c: 10,
     electric_override: 'auto', oil_override: 'auto', boost_active: false,
     boost_remaining_sec: 0, electricity_price: 8, oil_price: 12,
     heating_mode: '', mode: 'normal', limit: false, source: 'outdoor',
@@ -20,6 +23,50 @@
   let history = [];
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  // Thermal model: 180 litres of water, 6 kW electric heater and 20 kW oil burner.
+  const BOILER_VOLUME_L = 180;
+  const WATER_HEAT_CAPACITY_KJ_PER_C = BOILER_VOLUME_L * 4.186;
+  const ELECTRIC_HEATER_KW = 6;
+  const OIL_BURNER_KW = 20;
+  const FLOOR_AREA_M2 = 190;
+  const SLAB_THICKNESS_M = 0.06;
+  const SLAB_CAPACITY_KJ_PER_C = FLOOR_AREA_M2 * SLAB_THICKNESS_M * 2300 * 0.88;
+  const FLOOR_WATER_CAPACITY_KW_PER_C = 1.2;
+  const FLOOR_TRANSFER_KW_PER_C = 0.8;
+  const FLOOR_ROOM_LOSS_KW_PER_C = 0.45;
+  // 190 m² baseline house using the Finnish C3 2003 U-value assumptions.
+  const HOUSE_FLOOR_AREA_M2 = 190;
+  const HOUSE_STOREY_HEIGHT_M = 2.5;
+  const HOUSE_WALL_AREA_M2 = 4 * Math.sqrt(HOUSE_FLOOR_AREA_M2) * HOUSE_STOREY_HEIGHT_M;
+  const HOUSE_WINDOW_AREA_M2 = HOUSE_FLOOR_AREA_M2 * 0.12;
+  const HOUSE_DOOR_AREA_M2 = 4;
+  const HOUSE_VOLUME_M3 = HOUSE_FLOOR_AREA_M2 * HOUSE_STOREY_HEIGHT_M;
+  const HOUSE_AIR_CHANGE_PER_H = 0.35;
+  const HOUSE_HRV_EFFICIENCY = 0.50;
+  const BUILDING_HEAT_LOSS_KW_PER_C = (
+    HOUSE_WALL_AREA_M2 * 0.25 +
+    HOUSE_FLOOR_AREA_M2 * 0.16 +
+    HOUSE_FLOOR_AREA_M2 * 0.25 * 0.50 +
+    HOUSE_WINDOW_AREA_M2 * 1.4 +
+    HOUSE_DOOR_AREA_M2 * 1.4 +
+    0.34 * HOUSE_AIR_CHANGE_PER_H * HOUSE_VOLUME_M3 * (1 - HOUSE_HRV_EFFICIENCY)
+  ) / 1000;
+  const INDOOR_THERMAL_CAPACITY_KJ_PER_C = 6000;
+  const heatingLimitKeys = ['oil_start_c', 'oil_stop_c', 'electric_start_margin_c', 'electric_stop_margin_c'];
+  function applyHeatingLimits(input) {
+    const next = {};
+    for (const key of heatingLimitKeys) {
+      const value = Number(input[key]);
+      if (!Number.isFinite(value)) return {error: key + ' must be a finite number'};
+      next[key] = Math.round(value * 10) / 10;
+    }
+    if (next.oil_start_c < 20 || next.oil_start_c > 70) return {error: 'oil start must be 20–70 °C'};
+    if (next.oil_stop_c <= next.oil_start_c || next.oil_stop_c > 90) return {error: 'oil stop must be above oil start and at most 90 °C'};
+    if (next.electric_start_margin_c < 1 || next.electric_start_margin_c > 15) return {error: 'electric start margin must be 1–15 °C'};
+    if (next.electric_stop_margin_c <= next.electric_start_margin_c || next.electric_stop_margin_c > 20) return {error: 'electric stop margin must be above electric start and at most 20 °C'};
+    Object.assign(state, next);
+    return {value: next};
+  }
   const response = value => new Response(JSON.stringify(value), {
     status: 200,
     headers: {'Content-Type': 'application/json'}
@@ -43,16 +90,45 @@
       }
     } else if (!networkFault && !sensorFault) {
       const error = state.setpoint_target - state.outgoing;
+      if (state.electric_override === 'on') state.electric_enable = true;
+      else if (state.electric_override === 'off') state.electric_enable = false;
+      else if (state.boost_active) state.electric_enable = true;
+      else if (state.electric_enable) state.electric_enable = state.boiler < state.setpoint_target + state.electric_stop_margin_c;
+      else state.electric_enable = state.boiler <= state.setpoint_target + state.electric_start_margin_c;
+      if (state.oil_override === 'on') state.oil_boiler_enable = true;
+      else if (state.oil_override === 'off') state.oil_boiler_enable = false;
+      else if (state.oil_boiler_enable) state.oil_boiler_enable = state.boiler < state.oil_stop_c;
+      else state.oil_boiler_enable = state.boiler <= state.oil_start_c;
       state.valve_percent = clamp(state.valve_percent + error * 0.9, 0, 100);
       state.stepper_position = Math.round(state.valve_percent * 6.22);
       state.limit = state.valve_percent <= 0.5;
     }
-    const heat = (state.electric_enable ? 6 : 0) + (state.oil_boiler_enable ? 8 : 0);
+    const heatKw = (state.electric_enable ? ELECTRIC_HEATER_KW : 0) + (state.oil_boiler_enable ? OIL_BURNER_KW : 0);
     const ambient = 12 + state.outdoor * 0.08;
-    state.boiler += ((heat * 0.045) - (state.boiler - ambient) * 0.004) * seconds;
+    const boilerLossKw = Math.max(0, (state.boiler - ambient) * 0.03);
+    const meanWaterTemperature = (state.outgoing + state.returning) / 2;
+    const floorTransferKw = clamp((meanWaterTemperature - state.slab_temperature) * FLOOR_TRANSFER_KW_PER_C * (state.valve_percent / 100), 0, 12);
+    const floorToRoomKw = Math.max(0, (state.slab_temperature - state.indoor_temperature) * FLOOR_ROOM_LOSS_KW_PER_C);
+    const buildingLossKw = Math.max(0, (state.indoor_temperature - state.outdoor) * BUILDING_HEAT_LOSS_KW_PER_C);
+    state.indoor_temperature += (floorToRoomKw - buildingLossKw) / INDOOR_THERMAL_CAPACITY_KJ_PER_C * seconds;
+    state.slab_temperature += (floorTransferKw - floorToRoomKw) / SLAB_CAPACITY_KJ_PER_C * seconds;
+    const energyHours = seconds / 3600;
+    state.floor_transfer_kw = floorTransferKw;
+    state.slab_charge_kw = floorTransferKw - floorToRoomKw;
+    state.floor_to_room_kw = floorToRoomKw;
+    state.building_loss_kw = buildingLossKw;
+    state.floor_energy_kwh += floorTransferKw * energyHours;
+    state.floor_to_room_energy_kwh += floorToRoomKw * energyHours;
+    state.building_loss_kwh += buildingLossKw * energyHours;
+    state.electric_energy_kwh += (state.electric_enable ? ELECTRIC_HEATER_KW : 0) * energyHours;
+    state.oil_energy_kwh += (state.oil_boiler_enable ? OIL_BURNER_KW : 0) * energyHours;
+    const circuitLoadKw = floorTransferKw;
+    const netHeatKw = heatKw - boilerLossKw - circuitLoadKw;
+    state.boiler += netHeatKw / WATER_HEAT_CAPACITY_KJ_PER_C * seconds;
     const target = ambient + 3 + (state.boiler - (ambient + 3)) * (state.valve_percent / 100);
     state.outgoing += (target - state.outgoing) * Math.min(0.9, 0.035 * seconds);
-    state.returning += (state.outgoing - state.returning) * Math.min(0.8, 0.012 * seconds);
+    const returnTarget = state.outgoing - floorTransferKw / FLOOR_WATER_CAPACITY_KW_PER_C;
+    state.returning += (returnTarget - state.returning) * Math.min(0.8, 0.012 * seconds);
     state.boiler = clamp(state.boiler, ambient, 95);
     state.outgoing = clamp(state.outgoing, ambient, state.boiler - 1.5);
     state.returning = clamp(state.returning, ambient, state.outgoing - 1);
@@ -87,6 +163,10 @@
     if (typeof body.paused === 'boolean') paused = body.paused;
     if (typeof body.sensorFault === 'boolean') sensorFault = body.sensorFault;
     if (typeof body.networkFault === 'boolean') networkFault = body.networkFault;
+    if (body.heating_limits) {
+      const result = applyHeatingLimits(body.heating_limits);
+      if (result.error) return new Response(JSON.stringify({ok: false, error: result.error}), {status: 400, headers: {'Content-Type': 'application/json'}});
+    }
     if (body.control) return control(body.control);
     return textResponse('Simulation updated\n');
   }
@@ -104,5 +184,5 @@
   };
 
   for (let i = 0; i < 30; i++) step(1);
-  setInterval(() => { if (!paused || calibration > 0) step(speed / 10); }, 1000);
+  setInterval(() => { if (!paused || calibration > 0) step(speed); }, 1000);
 })();

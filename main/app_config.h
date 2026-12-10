@@ -1,6 +1,9 @@
 #pragma once
 
+#include "sdkconfig.h"
+
 #define BOILER_FW_VERSION "boiler-iot-idf v0.14-normal-control"
+#define BOILER_BUILD_ID "firmware-hmi-parity-20261205"
 
 #define PIN_ONEWIRE 4
 #define PIN_RELAY 16
@@ -37,3 +40,19 @@
 #define CONTROL_VALID_TRANSFER (1u << 1)
 #define CONTROL_VALID_OIL (1u << 2)
 #define CONTROL_VALID_PERIOD (1u << 3)
+
+/* Optional read-only upstreams for the dashboard's external cards. Keep these
+ * empty unless the corresponding service is reachable from the controller's
+ * network. They are intentionally not populated with private addresses. */
+#ifndef CONFIG_BOILER_HAN_STATUS_URL
+#define CONFIG_BOILER_HAN_STATUS_URL ""
+#endif
+#ifndef CONFIG_BOILER_OIL_STATUS_URL
+#define CONFIG_BOILER_OIL_STATUS_URL ""
+#endif
+#ifndef CONFIG_BOILER_OIL_HISTORY_URL
+#define CONFIG_BOILER_OIL_HISTORY_URL ""
+#endif
+#ifndef CONFIG_BOILER_PRICE_HISTORY_URL
+#define CONFIG_BOILER_PRICE_HISTORY_URL ""
+#endif

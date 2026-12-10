@@ -7,7 +7,7 @@ const output = path.join(root, 'pages-site');
 fs.rmSync(output, {recursive: true, force: true});
 fs.mkdirSync(output, {recursive: true});
 
-const result = childProcess.spawnSync(process.execPath, [path.join(__dirname, 'hmi_preview_server.js')], {
+const result = childProcess.spawnSync(process.execPath, [path.join(__dirname, 'hmi_preview_server.js'), '--export'], {
   cwd: root,
   env: {...process.env, BOILER_SIMULATION_UI: '1', BOILER_EXPORT_DIR: output},
   encoding: 'utf8'

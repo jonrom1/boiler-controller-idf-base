@@ -5,13 +5,15 @@
 #include "esp_log.h"
 #include "esp_rom_sys.h"
 #include "esp_timer.h"
+#include "nvs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include <math.h>
+#include <time.h>
 
 static const char *TAG = "stepper";
-typedef enum { CMD_CALIBRATE, CMD_FALLBACK, CMD_ENABLE, CMD_DISABLE, CMD_RESET } stepper_command_t;
+typedef enum { CMD_CALIBRATE, CMD_CALIBRATE_AUTO, CMD_FALLBACK, CMD_ENABLE, CMD_DISABLE, CMD_RESET } stepper_command_t;
 static QueueHandle_t command_queue;
 
 static bool limit_active(void) { return gpio_get_level(PIN_LIMIT_SWITCH) == 0; }
@@ -97,9 +99,23 @@ static void stepper_task(void *arg) {
             else if (command == CMD_DISABLE) control_enabled = false;
             else if (command == CMD_RESET) { position = STEPPER_CLOSED_POSITION; calibrated = limit_active(); }
             else {
+                bool automatic = command == CMD_CALIBRATE_AUTO;
                 control_mode_t mode = command == CMD_FALLBACK ? CONTROL_FALLBACK : CONTROL_CALIBRATION;
                 update_status(calibrated, false, true, control_enabled, mode, position);
                 calibrated = run_calibration(&position, command == CMD_FALLBACK);
+                if (calibrated && command != CMD_FALLBACK) {
+                    time_t now = time(NULL);
+                    xSemaphoreTake(app_state_mutex(), portMAX_DELAY);
+                    app_state_unsafe()->last_calibration_epoch = now;
+                    app_state_unsafe()->last_calibration_automatic = automatic;
+                    xSemaphoreGive(app_state_mutex());
+                    nvs_handle_t nvs;
+                    if (nvs_open("boiler", NVS_READWRITE, &nvs) == ESP_OK) {
+                        nvs_set_blob(nvs, "cal_epoch", &now, sizeof(now));
+                        nvs_commit(nvs);
+                        nvs_close(nvs);
+                    }
+                }
             }
             update_status(calibrated, !calibrated, false, control_enabled, CONTROL_NORMAL, position);
         }
@@ -130,6 +146,7 @@ void stepper_start(void) {
     xTaskCreate(stepper_task, "stepper", 4096, NULL, 6, NULL);
 }
 bool stepper_request_calibration(void) { return enqueue(CMD_CALIBRATE); }
+bool stepper_request_automatic_calibration(void) { return enqueue(CMD_CALIBRATE_AUTO); }
 bool stepper_request_fallback(void) { return enqueue(CMD_FALLBACK); }
 bool stepper_set_control_enabled(bool enabled) { return enqueue(enabled ? CMD_ENABLE : CMD_DISABLE); }
 bool stepper_request_position_reset(void) { return enqueue(CMD_RESET); }

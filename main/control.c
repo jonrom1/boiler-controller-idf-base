@@ -7,9 +7,10 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <math.h>
+#include <time.h>
 
 static float clampf(float v,float lo,float hi){return v<lo?lo:v>hi?hi:v;}
-static float heating_curve(float outdoor){return clampf(25.0f-0.4f*outdoor,25.0f,40.0f);}
+static float heating_curve(float outdoor,float factor){return clampf(25.0f-factor*outdoor,25.0f,40.0f);}
 static float automatic_offset(uint8_t p){return p==1?-2.0f:p==2?4.0f:p==3?2.0f:0.0f;}
 
 static void control_task(void *arg){
@@ -20,6 +21,7 @@ static void control_task(void *arg){
     bool boost_was_active=false;
     int64_t last_fallback_request=0,last_drift_request=0;
     int64_t last_electric_on=0,last_electric_off=esp_timer_get_time();
+    int auto_request_day=-1;
     while(true){
         int64_t now=esp_timer_get_time();
         xSemaphoreTake(app_state_mutex(),portMAX_DELAY);
@@ -36,11 +38,25 @@ static void control_task(void *arg){
         bool prices=inputs&&(s->control_valid_mask&0x07)==0x07&&isfinite(s->spot_price)&&isfinite(s->transfer_price)&&isfinite(s->oil_price);
         s->heating_mode=prices?((s->spot_price+s->transfer_price)<=s->oil_price?HEATING_ELECTRIC:HEATING_OIL):HEATING_UNKNOWN;
         bool period_ok=inputs&&(s->control_valid_mask&CONTROL_VALID_PERIOD)&&s->transfer_period>=1&&s->transfer_period<=3;
+        time_t wall=time(NULL); struct tm local={0};
+        bool time_valid=wall>1700000000 && localtime_r(&wall,&local)!=NULL;
+        struct tm last_cal={0};
+        int last_cal_day=-1;
+        if(time_valid && s->last_calibration_epoch>0 &&
+           localtime_r(&s->last_calibration_epoch,&last_cal)!=NULL &&
+           last_cal.tm_year==local.tm_year) last_cal_day=last_cal.tm_yday;
+        /* Normally this fires at 00:00. If boost or a reboot makes that
+         * instant unsafe, it is deferred until the first safe control cycle
+         * of the same local day, still at most once per day. */
+        if(time_valid && last_cal_day!=local.tm_yday && auto_request_day!=local.tm_yday &&
+           s->stepper_calibrated && s->control_mode==CONTROL_NORMAL && !s->boost_active) {
+            if(stepper_request_automatic_calibration()) auto_request_day=local.tm_yday;
+        }
         s->auto_offset=period_ok?automatic_offset(s->transfer_period):0.0f;
         s->offset=clampf(s->manual_offset+s->auto_offset,-10.0f,10.0f);
         float base=NAN;
         if(weather)base=(s->forecast_valid&&isfinite(s->forecast))?s->forecast:s->outdoor;
-        s->setpoint_target=clampf(isfinite(base)?heating_curve(base)+s->offset:25.0f+s->offset,
+        s->setpoint_target=clampf(isfinite(base)?heating_curve(base,s->base_curve_factor)+s->offset:25.0f+s->offset,
                                   SETPOINT_MIN_C,SETPOINT_MAX_C);
         if(now-last_ramp>=60LL*1000000){
             if(s->setpoint<s->setpoint_target)s->setpoint=fminf(s->setpoint+1.0f,s->setpoint_target);
@@ -54,15 +70,33 @@ static void control_task(void *arg){
         else{
             if(manual_relay){ /* Preserve the legacy one-cycle diagnostic relay command. */ }
             else if(boost_ended)s->oil_enable=false;
-            else if(s->boost_active){if(s->boiler<65)s->oil_enable=true;else if(s->boiler>=75)s->oil_enable=false;}
-            else if(s->heating_mode==HEATING_OIL){if(s->boiler<40)s->oil_enable=true;else if(s->boiler>=75)s->oil_enable=false;}
-            else s->oil_enable=false;
-            if(s->heating_mode==HEATING_ELECTRIC){
+            else if(s->boost_active){
+                /* Hot-water production needs an actual heat source, not only
+                 * a closed mixing valve. Use the cheaper source selected
+                 * above and heat the boiler to the hot-water target. */
+                if(s->heating_mode==HEATING_OIL)s->oil_enable=s->boiler<s->oil_stop_c;
+                else s->oil_enable=false;
+            } else if(s->heating_mode==HEATING_OIL){
+                if(s->boiler<s->oil_start_c)s->oil_enable=true;
+                else if(s->boiler>=s->oil_stop_c)s->oil_enable=false;
+            } else s->oil_enable=false;
+            if(s->boost_active && s->heating_mode==HEATING_ELECTRIC){
+                if(s->electric_enable){
+                    if(s->boiler>=s->oil_stop_c && now-last_electric_on>=ELECTRIC_MIN_ON_US){
+                        s->electric_enable=false;
+                        last_electric_off=now;
+                    }
+                }else if(s->boiler<s->oil_stop_c &&
+                         (s->boost_active || now-last_electric_off>=ELECTRIC_MIN_OFF_US)){
+                    s->electric_enable=true;
+                    last_electric_on=now;
+                }
+            } else if(s->heating_mode==HEATING_ELECTRIC && !s->automation_override){
                 /* Keep the boiler above the flow-temperature request so the
                  * mixing valve has thermal headroom instead of making the
                  * element chase the flow temperature directly. */
-                float electric_low=s->setpoint+ELECTRIC_BOILER_LOW_MARGIN_C;
-                float electric_high=s->setpoint+ELECTRIC_BOILER_HIGH_MARGIN_C;
+                float electric_low=s->setpoint+s->electric_start_margin_c;
+                float electric_high=s->setpoint+s->electric_stop_margin_c;
                 if(s->electric_enable){
                     if(s->boiler>=electric_high && now-last_electric_on>=ELECTRIC_MIN_ON_US){
                         s->electric_enable=false;
@@ -76,8 +110,11 @@ static void control_task(void *arg){
                 s->electric_enable=false;
                 last_electric_off=now;
             }
-            if(s->oil_override==HEAT_OVERRIDE_OFF)s->oil_enable=false;
-            else if(s->oil_override==HEAT_OVERRIDE_ON)s->oil_enable=s->boiler<75.0f;
+            if(s->automation_override) {
+                s->oil_enable=s->oil_override==HEAT_OVERRIDE_ON && s->boiler<s->oil_stop_c;
+                s->electric_enable=s->electric_override==HEAT_OVERRIDE_ON && s->boiler<s->oil_stop_c;
+            } else if(s->oil_override==HEAT_OVERRIDE_OFF)s->oil_enable=false;
+            else if(s->oil_override==HEAT_OVERRIDE_ON)s->oil_enable=s->boiler<s->oil_stop_c;
             if(s->electric_override==HEAT_OVERRIDE_OFF)s->electric_enable=false;
             else if(s->electric_override==HEAT_OVERRIDE_ON){
                 bool was_enabled=s->electric_enable;
@@ -98,12 +135,18 @@ static void control_task(void *arg){
 
         s->stepper_speed=0;
         if(temps&&s->stepper_calibrated&&s->stepper_control_enabled&&s->control_mode==CONTROL_NORMAL&&isfinite(s->outgoing)){
+            if(s->boost_active) {
+                /* Hot-water production takes priority: close the mixing valve
+                 * so the boiler can heat without sending hot water to the floor. */
+                s->stepper_speed=clampf(s->stepper_speed_limit,0.5f,5.0f);
+            } else {
             float error=s->setpoint-s->outgoing,abs_error=fabsf(error);
             if(abs_error>0.125f){
                 float speed=(abs_error-0.125f)*1.5f;
                 if(error>0&&s->outgoing_slope>0.010f)speed/=1+20*(s->outgoing_slope-0.010f);
                 if(error<0&&s->outgoing_slope<-0.010f)speed/=1+6*(fabsf(s->outgoing_slope)-0.010f);
                 speed=clampf(speed,0.5f,clampf(s->stepper_speed_limit,0.5f,5.0f)); s->stepper_speed=error>0?-speed:speed;
+            }
             }
         }
         bool oil=s->oil_enable;

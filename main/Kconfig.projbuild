@@ -56,4 +56,20 @@ config BOILER_HISTORY_URL
     string "24-hour history API URL"
     default "http://YOUR_IOT_HOST:8080/api/history?hours=24"
 
+config BOILER_HAN_STATUS_URL
+    string "Optional HAN status API URL"
+    default ""
+
+config BOILER_OIL_STATUS_URL
+    string "Optional oil tank status API URL"
+    default ""
+
+config BOILER_OIL_HISTORY_URL
+    string "Optional oil history API URL"
+    default ""
+
+config BOILER_PRICE_HISTORY_URL
+    string "Optional daily price history API URL"
+    default ""
+
 endmenu

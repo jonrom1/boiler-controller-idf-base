@@ -2,6 +2,8 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <time.h>
+#include "esp_err.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
@@ -45,6 +47,7 @@ typedef struct {
     float manual_offset;
     float auto_offset;
     float offset;
+    float base_curve_factor;
     float setpoint;
     float setpoint_target;
     float outgoing_slope;
@@ -55,6 +58,13 @@ typedef struct {
     bool electric_enable;
     heat_override_t oil_override;
     heat_override_t electric_override;
+    bool automation_override;
+    float oil_start_c;
+    float oil_stop_c;
+    float electric_start_margin_c;
+    float electric_stop_margin_c;
+    time_t last_calibration_epoch;
+    bool last_calibration_automatic;
 
     int32_t stepper_position;
     int32_t stepper_target;
@@ -74,8 +84,18 @@ typedef struct {
     uint32_t mqtt_reconnects;
 } boiler_state_t;
 
+typedef struct {
+    float oil_start_c;
+    float oil_stop_c;
+    float electric_start_margin_c;
+    float electric_stop_margin_c;
+} boiler_heat_limits_t;
+
 void app_state_init(void);
 void app_state_get(boiler_state_t *out);
 void app_state_set(const boiler_state_t *value);
 SemaphoreHandle_t app_state_mutex(void);
 boiler_state_t *app_state_unsafe(void);
+void app_state_get_heat_limits(boiler_heat_limits_t *out);
+bool app_state_validate_heat_limits(const boiler_heat_limits_t *limits);
+esp_err_t app_state_commit_heat_limits(const boiler_heat_limits_t *limits);

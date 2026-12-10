@@ -1,5 +1,6 @@
 # Boiler Controller — ESP-IDF
-<img width="1674" height="912" alt="image" src="https://github.com/user-attachments/assets/d271db92-9fb2-4e8c-bdb2-a859231859d2" />
+<img width="946" height="865" alt="git" src="https://github.com/user-attachments/assets/de2619a6-8a12-42d9-841e-701615b0528e" />
+
 
 Native ESP-IDF firmware for an ESP32-based boiler controller. This repository
 is the current `v0.14-normal-control` baseline, including the stable control
@@ -23,9 +24,13 @@ boiler, controller, MQTT broker or home network.
 - Embedded responsive process diagram based on the original inline SVG
 - Finnish/English HMI language selection
 - Separate 24-hour history view for boiler, outgoing, returning and setpoint
+- Oil/electricity/outdoor history view with aligned dates, hover values and a
+  Finnish/English language button when optional upstreams are configured
 - Browser-only interactive simulator is available under simulator/
 - Direct local HMI controls for oil/electric overrides, boost, 0.1 °C offset
   adjustment and valve calibration
+- Persisted base-curve factor adjustment from 0.4 to 1.0
+- Optional read-only HAN and oil-tank cards through configured upstream URLs
 - No experimental optimization offset, optimization modes, optimization MQTT
   topic, optimization persistence or NTP optimization timestamp
 
@@ -73,8 +78,13 @@ environment, not a validated thermal model.
 
 - `/` — process HMI with live temperatures, valve position and relay states
 - `/history` — separate 24-hour temperature history view
+- `/oil-history` — oil, electricity and outdoor history view
 - `/api/state` — JSON state snapshot
 - `/api/history` — proxied configured 24-hour history data
+- `/api/han` — optional configured HAN status proxy
+- `/api/oil` — optional configured oil-tank status proxy
+- `/api/oil-history` — optional configured oil-history proxy
+- `/api/oil-price-history` — optional configured daily price-history proxy
 - `/api/control` — direct device control endpoint; requires the confirmation
   header `X-Boiler-Control-Confirm: apply`
 - `/health` — health probe
@@ -132,6 +142,12 @@ production firmware images.
 Set **24-hour history API URL** in the same menu when the controller should
 show history through its own web interface. Keep the actual local URL in the
 ignored `sdkconfig` file.
+
+The optional **HAN status API URL**, **oil tank status API URL**, **oil history
+API URL** and **daily price history API URL** enable the corresponding HMI
+cards/routes. They must be reachable from the controller's network and return
+the JSON fields expected by the HMI. They default to empty and are never
+filled with private addresses in the repository.
 
 ## Build
 

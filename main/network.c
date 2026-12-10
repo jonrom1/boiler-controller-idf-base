@@ -10,6 +10,7 @@
 #include "esp_netif.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
+#include "esp_sntp.h"
 #include "mqtt_client.h"
 #include "lwip/sockets.h"
 #include "lwip/inet.h"
@@ -105,6 +106,7 @@ static void publish_state(void) {
     cJSON_AddNumberToObject(j,"manual_offset",s.manual_offset);
     cJSON_AddNumberToObject(j,"auto_offset",s.auto_offset);
     cJSON_AddNumberToObject(j,"offset",s.offset);
+    cJSON_AddNumberToObject(j,"base_curve_factor",s.base_curve_factor);
     cJSON_AddNumberToObject(j,"steps",s.stepper_position);
     cJSON_AddNumberToObject(j,"max_steps",STEPPER_OPEN_POSITION);
     cJSON_AddNumberToObject(j,"stepper_speed",s.stepper_speed);
@@ -122,6 +124,13 @@ static void publish_state(void) {
     cJSON_AddBoolToObject(j,"electric_enable",s.electric_enable);
     cJSON_AddStringToObject(j,"oil_override",override_name(s.oil_override));
     cJSON_AddStringToObject(j,"electric_override",override_name(s.electric_override));
+    cJSON_AddBoolToObject(j,"automation_override",s.automation_override);
+    cJSON_AddNumberToObject(j,"oil_start_c",s.oil_start_c);
+    cJSON_AddNumberToObject(j,"oil_stop_c",s.oil_stop_c);
+    cJSON_AddNumberToObject(j,"electric_start_margin_c",s.electric_start_margin_c);
+    cJSON_AddNumberToObject(j,"electric_stop_margin_c",s.electric_stop_margin_c);
+    cJSON_AddNumberToObject(j,"last_calibration_epoch",(double)s.last_calibration_epoch);
+    cJSON_AddBoolToObject(j,"last_calibration_automatic",s.last_calibration_automatic);
     cJSON_AddBoolToObject(j,"boost_active",s.boost_active);
     cJSON_AddNumberToObject(j,"boost_remaining_sec",s.boost_active&&s.boost_until_us>esp_timer_get_time()?(s.boost_until_us-esp_timer_get_time()+999999)/1000000:0);
     cJSON_AddStringToObject(j,"heating_mode",s.heating_mode==HEATING_OIL?"oil":s.heating_mode==HEATING_ELECTRIC?"electric":"unknown");
@@ -155,12 +164,35 @@ static void handle_command(const char *data,int len) {
     cJSON *valid_mask=cJSON_GetObjectItem(j,"control_valid_mask");
     cJSON *oil_override=cJSON_GetObjectItem(j,"oil");
     cJSON *electric_override=cJSON_GetObjectItem(j,"electric");
+    cJSON *automation=cJSON_GetObjectItem(j,"automation_override");
+    cJSON *oil_start=cJSON_GetObjectItem(j,"oil_start_c"),*oil_stop=cJSON_GetObjectItem(j,"oil_stop_c");
+    cJSON *electric_start=cJSON_GetObjectItem(j,"electric_start_margin_c"),*electric_stop=cJSON_GetObjectItem(j,"electric_stop_margin_c");
     cJSON *command=cJSON_GetObjectItem(j,"command");
     cJSON *value=cJSON_GetObjectItem(j,"value");
     cJSON *text_arg=cJSON_GetObjectItem(j,"text");
-    bool save_offset=false; float offset_value=0;
+    cJSON *curve=cJSON_GetObjectItem(j,"base_curve_factor");
+    bool save_offset=false,save_curve=false; float offset_value=0,curve_value=0;
+    bool curve_valid=true;
+    boiler_heat_limits_t heat_limits;
+    app_state_get_heat_limits(&heat_limits);
+    bool heat_limits_requested = oil_start || oil_stop || electric_start || electric_stop;
+    bool heat_limits_valid = true;
+    if (oil_start) { if (cJSON_IsNumber(oil_start) && isfinite(oil_start->valuedouble)) heat_limits.oil_start_c=(float)oil_start->valuedouble; else heat_limits_valid=false; }
+    if (oil_stop) { if (cJSON_IsNumber(oil_stop) && isfinite(oil_stop->valuedouble)) heat_limits.oil_stop_c=(float)oil_stop->valuedouble; else heat_limits_valid=false; }
+    if (electric_start) { if (cJSON_IsNumber(electric_start) && isfinite(electric_start->valuedouble)) heat_limits.electric_start_margin_c=(float)electric_start->valuedouble; else heat_limits_valid=false; }
+    if (electric_stop) { if (cJSON_IsNumber(electric_stop) && isfinite(electric_stop->valuedouble)) heat_limits.electric_stop_margin_c=(float)electric_stop->valuedouble; else heat_limits_valid=false; }
+    esp_err_t heat_limits_err = heat_limits_requested && heat_limits_valid ? app_state_commit_heat_limits(&heat_limits) : (heat_limits_requested ? ESP_ERR_INVALID_ARG : ESP_OK);
     xSemaphoreTake(app_state_mutex(),portMAX_DELAY); boiler_state_t *s=app_state_unsafe();
     if (cJSON_IsNumber(offset) && offset->valuedouble>=-10 && offset->valuedouble<=10) { s->manual_offset=offset->valuedouble; save_offset=true; offset_value=s->manual_offset; }
+    if (curve) {
+        if (cJSON_IsNumber(curve) && isfinite(curve->valuedouble) && curve->valuedouble>=0.4 && curve->valuedouble<=1.0) {
+            s->base_curve_factor=(float)curve->valuedouble;
+            save_curve=true;
+            curve_value=s->base_curve_factor;
+        } else {
+            curve_valid=false;
+        }
+    }
     if (cJSON_IsBool(boost)) { s->boost_active=cJSON_IsTrue(boost); s->boost_until_us=s->boost_active?esp_timer_get_time()+2LL*60*60*1000000:0; }
     if (cJSON_IsNumber(outdoor)) { s->outdoor=outdoor->valuedouble; s->outdoor_valid=true; s->outdoor_at_us=esp_timer_get_time(); }
     if (cJSON_IsNumber(forecast)) s->forecast=forecast->valuedouble;
@@ -180,13 +212,15 @@ static void handle_command(const char *data,int len) {
         else if (!strcmp(electric_override->valuestring,"off")) s->electric_override=HEAT_OVERRIDE_OFF;
         else if (!strcmp(electric_override->valuestring,"on")) s->electric_override=HEAT_OVERRIDE_ON;
     }
+    if(cJSON_IsBool(automation)) s->automation_override=cJSON_IsTrue(automation);
     if (cJSON_IsNumber(spot)&&cJSON_IsNumber(transfer)&&cJSON_IsNumber(oil)) s->control_inputs_at_us=esp_timer_get_time();
     xSemaphoreGive(app_state_mutex());
     /* Publish command-induced state immediately instead of waiting for the heartbeat. */
     if (publisher_handle) xTaskNotifyGive(publisher_handle);
     if(save_offset){nvs_handle_t nvs;if(nvs_open("boiler",NVS_READWRITE,&nvs)==ESP_OK){nvs_set_blob(nvs,"offset",&offset_value,sizeof(offset_value));nvs_commit(nvs);nvs_close(nvs);}}
+    if(save_curve){nvs_handle_t nvs;if(nvs_open("boiler",NVS_READWRITE,&nvs)==ESP_OK){nvs_set_blob(nvs,"curve_factor",&curve_value,sizeof(curve_value));nvs_commit(nvs);nvs_close(nvs);}}
     cJSON *ota=cJSON_GetObjectItem(j,"ota_url"); cJSON *sha=cJSON_GetObjectItem(j,"ota_sha256"); cJSON *ota_size=cJSON_GetObjectItem(j,"ota_size");
-    bool accepted=true;const char *result="updated";
+    bool accepted=heat_limits_err==ESP_OK && curve_valid;const char *result=!curve_valid?"invalid curve factor":(accepted?"updated":"invalid or unsaved heating limits");
     if(cJSON_IsString(ota)){accepted=cJSON_IsString(sha)&&cJSON_IsNumber(ota_size)&&ota_request(ota->valuestring,sha->valuestring,(size_t)ota_size->valuedouble);result=accepted?"OTA queued":"invalid OTA request";}
     if(cJSON_IsString(command)){
         const char *cmd=command->valuestring;
@@ -213,6 +247,10 @@ static void handle_command(const char *data,int len) {
             xSemaphoreGive(app_state_mutex());
             result=strcmp(cmd,"relay_on")==0?"relay on requested":"relay off requested";
         }else if(!cJSON_IsString(ota)){accepted=false;result="unsupported command";}
+    }
+    if (heat_limits_err != ESP_OK) {
+        accepted = false;
+        result = heat_limits_err == ESP_ERR_INVALID_ARG ? "invalid heating limits" : "heating limits could not be saved";
     }
     publish_result(j,accepted,result);
     cJSON_Delete(j);
@@ -283,6 +321,10 @@ void network_start(void) {
     wifi_config_t cfg={0}; strlcpy((char*)cfg.sta.ssid,CONFIG_BOILER_WIFI_SSID,sizeof(cfg.sta.ssid)); strlcpy((char*)cfg.sta.password,CONFIG_BOILER_WIFI_PASSWORD,sizeof(cfg.sta.password));
     cfg.sta.threshold.authmode=strlen(CONFIG_BOILER_WIFI_PASSWORD)?WIFI_AUTH_WPA2_PSK:WIFI_AUTH_OPEN;
     esp_wifi_set_mode(WIFI_MODE_STA); esp_wifi_set_config(WIFI_IF_STA,&cfg); esp_wifi_start();
+    setenv("TZ", "EET-2EEST,M3.5.0/3,M10.5.0/4", 1); tzset();
+    esp_sntp_setoperatingmode(SNTP_OPMODE_POLL);
+    esp_sntp_setservername(0, "pool.ntp.org");
+    esp_sntp_init();
     xTaskCreate(publisher_task,"mqtt_publish",4096,NULL,4,NULL);
     xTaskCreate(identity_beacon_task,"identity_beacon",3072,NULL,2,NULL);
 }
